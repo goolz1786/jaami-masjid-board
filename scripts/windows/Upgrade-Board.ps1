@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
   [string]$InstallPath = 'C:\JaamiMasjidBoard',
-  [string]$SourcePath
+  [string]$SourcePath,
+  [switch]$SkipPrerequisiteInstall
 )
 
 $ErrorActionPreference = 'Stop'
@@ -34,6 +35,7 @@ if (-not (Test-Administrator)) {
     '-InstallPath', "`"$InstallPath`""
   )
   if ($SourcePath) { $arguments += @('-SourcePath', "`"$SourcePath`"") }
+  if ($SkipPrerequisiteInstall) { $arguments += '-SkipPrerequisiteInstall' }
   $elevated = Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $arguments -Wait -PassThru
   exit $elevated.ExitCode
 }
@@ -113,7 +115,9 @@ try {
   Write-Host 'Installing dependencies, building and restarting the service...' -ForegroundColor Cyan
   # Run in a child process so installer exit codes cannot terminate the upgrade's error handling.
   $powerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-  & $powerShell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $install 'scripts\windows\Install-Board.ps1')
+  $installerArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $install 'scripts\windows\Install-Board.ps1'))
+  if ($SkipPrerequisiteInstall) { $installerArgs += '-SkipPrerequisiteInstall' }
+  & $powerShell @installerArgs
   if ($LASTEXITCODE -ne 0) { throw 'The installer failed.' }
   if ((Get-FileHash -LiteralPath (Join-Path $install '.env') -Algorithm SHA256).Hash -ne $envHash) { throw 'Existing .env changed unexpectedly.' }
 } catch {

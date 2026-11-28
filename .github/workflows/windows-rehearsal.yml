@@ -1,0 +1,31 @@
+name: Windows upgrade rehearsal
+
+on:
+  push:
+    branches: ['codex/windows-upgrade-rehearsal']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-rehearsal:
+    runs-on: windows-2025
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Run the installer, updater and rollback on synthetic data
+        shell: powershell
+        run: ./tests/windows-release-rehearsal.ps1
+      - name: Save the tested candidate ZIP
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: windows-rehearsal-candidate
+          path: |
+            ${{ runner.temp }}/jaami-release-candidate/*.zip
+            ${{ runner.temp }}/jaami-release-candidate/*.sha256
+          if-no-files-found: error
+          retention-days: 7
