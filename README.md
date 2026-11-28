@@ -4,7 +4,7 @@ A digital noticeboard with landscape and portrait display profiles, a password-p
 
 > **Windows upgrade warning (9 November 2026):** Do not install either 8 November recovery preview or use this checkout to upgrade a live server. A verified backup was created, but the upgrade failed during the production build on the masjid PC and the previous version had to be restored. The build reported Windows status `0xC0000374`; the underlying cause is not established. A locally successful build and passing smoke tests do not establish that installation will succeed on that PC. Keep the existing board and backups in place until a corrected package has been validated on the target environment.
 
-See the [changelog](CHANGELOG.md) for the latest changes, verification and security review notes.
+Read the [28 November app review and Windows update plan](docs/UPDATE-PLAN-2026-11-28.md) for the package versions, outstanding repairs and release checks. The [changelog](CHANGELOG.md) records earlier changes.
 
 For Windows service recovery, task checks, maintenance and known limitations, see the [Windows recovery guide](docs/WINDOWS-RECOVERY.md).
 
@@ -67,7 +67,9 @@ GitHub stores the application source and documentation. Downloading or cloning t
 
 ## Existing server: safe upgrade
 
-1. Download the repository using **Code → Download ZIP**, or use a prepared update ZIP.
+Once a replacement Windows release has passed the rehearsal in the update plan:
+
+1. Download the specific update ZIP named in that release and check its published SHA-256.
 2. Extract outside the existing installation, for example to `C:\JaamiMasjidBoard-Update`.
 3. Open the extracted package folder containing `UPGRADE-WINDOWS.cmd` and run it as administrator.
 4. Wait for **Upgrade complete**, sign in again with the existing password, and check both displays.
@@ -122,13 +124,11 @@ To remove the Windows autostart service and firewall rule, double-click **`UNINS
 
 Read [START-HERE-UPDATE.txt](START-HERE-UPDATE.txt) and the [security review](docs/SECURITY-REVIEW.md). The [older printable guide](docs/Windows-Update-Guide.pdf) covers the original preserving-data workflow; current text instructions take precedence for security changes.
 
-To update a server that already runs the board, build an update ZIP from the new source with **`PACKAGE-WINDOWS.cmd`** (or `scripts\windows\Package-Board.ps1`). On the server, extract the ZIP to a temporary folder and run **`UPGRADE-WINDOWS.cmd`** as administrator. Extract outside the existing installation. The upgrade requires the existing `.env` and `.board-data`, stops the service, creates a mandatory SHA-256-verified backup of credentials, data, uploads and the previous app/build, then copies new app files in place. It preserves runtime paths, rebuilds, applies a repeatable additive schema upgrade and restarts the service. Legacy admin sessions require sign-in again; accounts and passwords are retained. A failed update reports the rollback snapshot and keeps the service stopped after app replacement.
-
-See `UPDATE-EXISTING-WINDOWS-SERVER.txt` for the full steps and a manual fallback. Re-running `INSTALL-WINDOWS.cmd` over an existing installation also preserves credentials and board data.
+The updater checks the previous installation, stops the service, verifies a backup of the credentials, data, uploads and previous app/build, then copies the new application files and runs the installer. A failure after copying requires recovery. See the [detailed upgrade and recovery procedure](UPDATE-EXISTING-WINDOWS-SERVER.txt) and the rehearsal requirements in the update plan.
 
 ## Packaging a release
 
-`PACKAGE-WINDOWS.cmd` (or `scripts\windows\Package-Board.ps1`) creates `outputs\JaamiMasjidBoard-Update-<timestamp>.zip` containing the application source, scripts and assets, while excluding `node_modules`, build output, `.git`, `.env` and all runtime data. Extract it on a server and run `UPGRADE-WINDOWS.cmd` (existing install) or `INSTALL-WINDOWS.cmd` (new PC).
+`PACKAGE-WINDOWS.cmd` (or `scripts\windows\Package-Board.ps1`) creates `outputs\JaamiMasjidBoard-Update-<timestamp>.zip` containing application source, scripts and assets. Create packages from a clean checkout and follow the Windows rehearsal in the update plan before publishing one for existing servers.
 
 ## Automatic second-monitor display client
 

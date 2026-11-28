@@ -73,4 +73,24 @@ describe('actual TV renderers in preview', () => {
     expect(html).toContain('/SELECTED-POSTER.webp');
     expect(html).not.toContain('/OTHER-POSTER.webp');
   });
+
+  it.each([
+    ['campaign URL', 'https://campaign.example/donate', '', ''],
+    ['campaign image', 'https://campaign.example/donate', '/campaign-qr.png', '/campaign-qr.png'],
+    ['default image', '', '', '/default-qr.png'],
+  ])('uses the %s for the donation campaign', (_, qrUrl, imageUrl, expectedImage) => {
+    const state = {
+      ...defaultDisplayState,
+      donation: { ...defaultDisplayState.donation, qrImageUrl: '/default-qr.png' },
+    };
+    const campaign: ContentItem = { ...notice, type: 'DONATION', zone: 'DONATE', qrUrl, imageUrl };
+    const preview = buildContentPreview(state, campaign);
+    const html = renderToStaticMarkup(
+      <BoardPreviewContext.Provider value={preview}>
+        <DisplayPage />
+      </BoardPreviewContext.Provider>,
+    );
+    const donationQr = html.match(/<img[^>]*src="([^"]+)"[^>]*alt="Donation QR code"/)?.[1] ?? '';
+    expect(donationQr).toBe(expectedImage);
+  });
 });

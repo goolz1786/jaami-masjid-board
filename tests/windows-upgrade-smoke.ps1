@@ -11,6 +11,7 @@ function Get-ScheduledTask {
 }
 function Stop-ScheduledTask {
   param($TaskName, $ErrorAction)
+  $global:jaamiUpgradeStops.Add($TaskName)
   if ($TaskName -eq 'Jaami Masjid Display Service') { $global:jaamiServiceStopped = $true }
   if ($TaskName -eq 'Jaami Masjid Display Service' -and $global:jaamiUpgradeScenario -eq 'managed-stop-order' -and -not $global:jaamiTreeStopped) {
     throw 'The scheduled task was stopped before its managed process tree.'
@@ -21,9 +22,23 @@ function Get-NetTCPConnection { param($LocalPort, $State, $ErrorAction) return $
 function Assert-Equal($actual, $expected, [string]$message) { if ($actual -ne $expected) { throw $message } }
 
 try {
-  foreach ($scenario in @('success', 'installer-failure', 'missing-config', 'precopy-backup-failure', 'managed-stop-order', 'unsafe-orphan')) {
+  $databaseEntry = '.board-data/v3/d1/miniflare-D1DatabaseObject/existing.sqlite'
+  $clientEntry = 'dist/client/assets/board.js'
+  $rollbackCases = [ordered]@{
+    'missing-lockfile' = 'package-lock.json'
+    'empty-lockfile' = 'package-lock.json'
+    'missing-config' = '.env'
+    'missing-server-entry' = 'dist/server/index.js'
+    'empty-server-entry' = 'dist/server/index.js'
+    'missing-client-bundle' = $clientEntry
+    'empty-client-bundle' = $clientEntry
+    'missing-database' = $databaseEntry
+    'empty-database' = $databaseEntry
+  }
+  foreach ($scenario in (@($rollbackCases.Keys) + @('success', 'installer-failure', 'precopy-backup-failure', 'managed-stop-order', 'unsafe-orphan'))) {
     $global:jaamiUpgradeScenario = $scenario
     $global:jaamiUpgradeStarts = [Collections.Generic.List[string]]::new()
+    $global:jaamiUpgradeStops = [Collections.Generic.List[string]]::new()
     $global:jaamiTreeStopped = $false
     $global:jaamiServiceStopped = $false
     $scenarioRoot = Join-Path $fixtureRoot $scenario
@@ -34,14 +49,24 @@ try {
       [IO.File]::WriteAllText((Join-Path $folder 'package.json'), '{"name":"test-board"}')
     }
     [IO.File]::WriteAllText((Join-Path $install '.env'), 'ADMIN_PASSWORD=existing-test-password')
-    [IO.File]::WriteAllText((Join-Path $install '.board-data\existing.sqlite'), 'existing notices, users and schedules')
+    foreach ($dir in @('dist/server', 'dist/client/assets', '.board-data/v3/d1/miniflare-D1DatabaseObject', '.board-data/v3/r2')) {
+      New-Item -ItemType Directory -Path (Join-Path $install $dir) -Force | Out-Null
+    }
+    [IO.File]::WriteAllText((Join-Path $install 'package-lock.json'), '{"lockfileVersion":3,"packages":{"":{"name":"test-board"}}}')
+    [IO.File]::WriteAllText((Join-Path $install 'dist/server/index.js'), 'export default {};')
+    [IO.File]::WriteAllText((Join-Path $install $clientEntry), 'console.log("board");')
+    [IO.File]::WriteAllText((Join-Path $install 'dist/client/favicon.svg'), '<svg/>')
+    [IO.File]::WriteAllText((Join-Path $install $databaseEntry), 'existing notices, users and schedules')
+    [IO.File]::WriteAllText((Join-Path $install '.board-data/v3/d1/miniflare-D1DatabaseObject/metadata.sqlite'), 'D1 runtime metadata without notices')
+    [IO.File]::WriteAllText((Join-Path $install '.board-data/v3/r2/media.sqlite'), 'unrelated media database')
     [IO.File]::WriteAllText((Join-Path $install '.board-data\hidden-blob'), 'existing uploaded blob')
     (Get-Item -LiteralPath (Join-Path $install '.board-data\hidden-blob') -Force).Attributes = [IO.FileAttributes]::Hidden
     [IO.File]::WriteAllText((Join-Path $install 'uploads\poster.pdf'), 'existing uploaded poster')
     [IO.File]::WriteAllText((Join-Path $install 'app-marker.txt'), 'previous app')
     [IO.File]::WriteAllText((Join-Path $install 'scripts\windows\Stop-Board.ps1'), 'return')
     [IO.File]::WriteAllText((Join-Path $source '.env'), 'ADMIN_PASSWORD=must-not-replace')
-    [IO.File]::WriteAllText((Join-Path $source '.board-data\existing.sqlite'), 'must-not-replace')
+    New-Item -ItemType Directory -Path (Split-Path (Join-Path $source $databaseEntry)) -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path $source $databaseEntry), 'must-not-replace')
     [IO.File]::WriteAllText((Join-Path $source 'uploads\poster.pdf'), 'must-not-replace')
     [IO.File]::WriteAllText((Join-Path $source 'app-marker.txt'), 'updated app')
     New-Item -ItemType Directory -Path (Join-Path $source 'app\api\media') -Force | Out-Null
@@ -64,14 +89,27 @@ try {
     $testScript = $original.Substring(0, $admin.Extent.StartOffset) + 'function Test-Administrator { return $true }' + $original.Substring($admin.Extent.EndOffset)
     $scriptPath = Join-Path $source 'scripts\windows\Upgrade-Board.ps1'
     [IO.File]::WriteAllText($scriptPath, $testScript)
-    if ($scenario -eq 'missing-config') { Remove-Item -LiteralPath (Join-Path $install '.env') }
+    if ($rollbackCases.Contains($scenario)) {
+      $invalidFile = Join-Path $install $rollbackCases[$scenario]
+      if ($scenario.StartsWith('empty-')) { [IO.File]::WriteAllText($invalidFile, '') }
+      else { Remove-Item -LiteralPath $invalidFile }
+    }
     $failed = $false
     try { & $scriptPath -InstallPath $install -SourcePath $source } catch { $failed = $true }
     Assert-Equal $failed ($scenario -notin @('success', 'managed-stop-order')) "$scenario returned the wrong success/failure result."
+    if ($rollbackCases.Contains($scenario)) {
+      Assert-Equal $global:jaamiUpgradeStops.Count 0 "$scenario stopped a scheduled task."
+      Assert-Equal $global:jaamiTreeStopped $false "$scenario stopped the runner."
+      Assert-Equal $global:jaamiUpgradeStarts.Count 0 "$scenario restarted a scheduled task."
+      Assert-Equal (Test-Path -LiteralPath (Join-Path $install 'backups')) $false "$scenario attempted a backup."
+      Assert-Equal ([IO.File]::ReadAllText((Join-Path $install 'app-marker.txt'))) 'previous app' "$scenario changed the installed app."
+      Write-Host "PASS: $scenario is rejected before shutdown or backup."
+      continue
+    }
     if ($scenario -eq 'managed-stop-order' -and -not $global:jaamiTreeStopped) { throw 'The upgrade did not stop the managed process tree before the scheduled task.' }
-    Assert-Equal ([IO.File]::ReadAllText((Join-Path $install '.board-data\existing.sqlite'))) 'existing notices, users and schedules' "$scenario changed the database."
+    Assert-Equal ([IO.File]::ReadAllText((Join-Path $install $databaseEntry))) 'existing notices, users and schedules' "$scenario changed the database."
     Assert-Equal ([IO.File]::ReadAllText((Join-Path $install 'uploads\poster.pdf'))) 'existing uploaded poster' "$scenario changed uploads."
-    if ($scenario -in @('missing-config', 'precopy-backup-failure', 'unsafe-orphan')) {
+    if ($scenario -in @('precopy-backup-failure', 'unsafe-orphan')) {
       Assert-Equal ([IO.File]::ReadAllText((Join-Path $install 'app-marker.txt'))) 'previous app' 'Missing credentials must stop before copying.'
       if ($scenario -eq 'precopy-backup-failure') {
         Assert-Equal ($global:jaamiUpgradeStarts -join '|') 'Jaami Masjid Display Service|Jaami Masjid Display Watchdog' 'A pre-copy failure must restart both previously running tasks.'
@@ -91,7 +129,7 @@ try {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $zip = [IO.Compression.ZipFile]::OpenRead($backup[0].FullName)
     try {
-      foreach ($entry in @('.env', '.board-data/existing.sqlite', '.board-data/hidden-blob', 'uploads/poster.pdf', 'app-marker.txt')) {
+      foreach ($entry in @('.env', 'package-lock.json', 'dist/server/index.js', $clientEntry, $databaseEntry, '.board-data/hidden-blob', 'uploads/poster.pdf', 'app-marker.txt')) {
         if (-not $zip.GetEntry($entry)) { throw "Backup missing $entry" }
       }
       $reader = [IO.StreamReader]::new($zip.GetEntry('app-marker.txt').Open())

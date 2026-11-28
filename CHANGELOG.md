@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-11-28 — Display corrections and Windows upgrade review
+
+- Use the active donation campaign's QR image or URL before falling back to the default fund. Keep a generated QR tied to its current destination during rotation.
+- Remove the dashboard's unmeasured TV status. If the first admin data load fails, offer a retry and wait for saved data before showing editors.
+- Check that the previous build, lockfile, credentials and D1 database exist before the Windows upgrader stops the board. Report the Node and npm versions and the npm exit status if the build fails.
+- Keep the live Windows upgrade on hold. See the [app review and update plan](docs/UPDATE-PLAN-2026-11-28.md) for the remaining work and rehearsal steps.
+
 ## 2026-11-09 — Windows upgrade warning
 
 - Mark both 8 November recovery previews as unsuitable for installation. The masjid server created a verified backup but the later preview failed in the production build with Windows status `0xC0000374`; the previous application was restored. The component and underlying cause remain unconfirmed.

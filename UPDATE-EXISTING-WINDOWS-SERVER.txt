@@ -6,9 +6,9 @@ upgrade created a verified backup but failed during the production build; the
 previous version was restored. Keep the existing installation and backups in
 place until a corrected package has been validated on the target environment.
 
-For a beginner walkthrough, read START-HERE-UPDATE.txt or open the
-printable docs\Windows-Update-Guide.pdf in this package. This file contains
-the detailed procedure and recovery steps.
+Begin with START-HERE-UPDATE.txt and docs\UPDATE-PLAN-2026-11-28.md.
+Sections 1 to 4 below apply after a replacement release passes rehearsal.
+The October PDF predates the Windows upgrade failures.
 
 Use this update on the SERVER PC that already runs the app. The default
 installation path is C:\JaamiMasjidBoard. A display-only PC needs no app upgrade.
@@ -33,7 +33,8 @@ Automatic service setup requires %SystemDrive%\JaamiMasjidBoard. Other paths
 are rejected even when -InstallPath is supplied; relocation needs a separately
 reviewed migration.
 
-The upgrade refuses to continue if the existing .env or .board-data is missing.
+Before stopping the service, the upgrade checks for a nonempty .env, lockfile,
+server entry, client JavaScript and D1 database in the supported Windows layout.
 It stops the board and creates a mandatory ZIP backup before replacing files.
 Every stored file is checked with SHA-256, including hidden database/blob files.
 
@@ -97,6 +98,12 @@ Previously included fixes:
 - A failed database read returns HTTP 503 instead of a blank "healthy" board.
 
 5. RECOVERY IF THE UPGRADE FAILS
+
+These file recovery steps alone cannot restore the old Windows task
+definitions, task account, permissions or firewall settings. Before a live
+upgrade, rehearse a full restore on an isolated Windows copy and record how
+to restore the previous Windows configuration. If the installer has changed
+those settings, use the rehearsed procedure before starting the old board.
 
 Do not delete the installation or run a fresh setup. Keep the printed backup.
 If failure happened before app files were copied, the old service is restarted

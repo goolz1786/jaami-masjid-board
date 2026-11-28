@@ -14,6 +14,17 @@ function Test-Administrator {
   return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
+function Assert-RollbackDirectoryContent([string]$Root, [string]$Directory, [string[]]$Extensions, [string[]]$ExcludedNames = @()) {
+  $path = Join-Path $Root $Directory
+  if (Test-Path -LiteralPath $path -PathType Container) {
+    $file = Get-ChildItem -LiteralPath $path -File -Recurse -Force |
+      Where-Object { $_.Length -gt 0 -and $_.Extension -in $Extensions -and $_.Name -notin $ExcludedNames } |
+      Select-Object -First 1
+    if ($file) { return }
+  }
+  throw "Rollback requires a nonempty $($Extensions -join ' or ') file in $path. Upgrade stopped before service shutdown."
+}
+
 if (-not (Test-Administrator)) {
   Write-Host 'Windows will ask for administrator permission once.' -ForegroundColor Yellow
   $arguments = @(
@@ -52,9 +63,15 @@ if (-not (Test-Path -LiteralPath (Join-Path $install 'package.json'))) {
 if ($install -eq $SourcePath -or $SourcePath.StartsWith($install.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
   throw 'Extract the update to a separate folder outside the installed board, then run UPGRADE-WINDOWS.cmd there. This preserves the previous version for rollback.'
 }
-foreach ($required in @('.env', '.board-data')) {
-  if (-not (Test-Path -LiteralPath (Join-Path $install $required))) { throw "Existing $required is missing. Upgrade stopped to avoid creating a blank installation." }
+foreach ($required in @('.env', 'package-lock.json', 'dist\server\index.js')) {
+  $path = Join-Path $install $required
+  if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or (Get-Item -LiteralPath $path -Force).Length -eq 0) {
+    throw "Rollback requires a nonempty $path. Upgrade stopped before service shutdown."
+  }
 }
+Assert-RollbackDirectoryContent $install 'dist\client' @('.js', '.mjs')
+# Miniflare can leave a metadata database even if the actual D1 data is missing.
+Assert-RollbackDirectoryContent $install '.board-data\v3\d1' @('.sqlite') -ExcludedNames @('metadata.sqlite')
 $envHash = (Get-FileHash -LiteralPath (Join-Path $install '.env') -Algorithm SHA256).Hash
 Write-Host "Upgrading the board at $install" -ForegroundColor Cyan
 $backup = $null

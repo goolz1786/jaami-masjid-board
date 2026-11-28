@@ -157,21 +157,29 @@ function DonationZone({
   item?: PanelItem;
   fallback: DisplayState['donation'];
 }) {
-  const [generatedQr, setGeneratedQr] = useState('');
-  const qrUrl = item?.qrUrl || fallback.qrUrl;
-  const suppliedQr = item?.imageUrl || fallback.qrImageUrl;
+  const [generatedQr, setGeneratedQr] = useState<{ url: string; image: string } | null>(null);
+  const hasCampaignQr = Boolean(item?.imageUrl || item?.qrUrl);
+  const qrUrl = hasCampaignQr ? item?.qrUrl : fallback.qrUrl;
+  const suppliedQr = hasCampaignQr ? item?.imageUrl : fallback.qrImageUrl;
+  // A generated image can outlive its slide until the next QR finishes.
+  const qrImage = suppliedQr || (generatedQr?.url === qrUrl ? generatedQr?.image : undefined);
+
   useEffect(() => {
+    if (suppliedQr || !qrUrl) return;
     let active = true;
-    if (suppliedQr || !qrUrl) {
-      const clearQr = window.setTimeout(() => setGeneratedQr(''), 0);
-      return () => window.clearTimeout(clearQr);
-    }
     void QRCode.toDataURL(qrUrl, {
       width: 300,
       margin: 1,
       color: { dark: '#0C1118', light: '#FFFFFF' },
       errorCorrectionLevel: 'M',
-    }).then((url) => active && setGeneratedQr(url));
+    }).then(
+      (image) => {
+        if (active) setGeneratedQr({ url: qrUrl, image });
+      },
+      () => {
+        if (active) setGeneratedQr(null);
+      },
+    );
     return () => {
       active = false;
     };
@@ -187,9 +195,9 @@ function DonationZone({
         <p>{item?.body || fallback.body}</p>
         {!item && <small>{fallback.note}</small>}
       </div>
-      {(suppliedQr || generatedQr) && (
+      {qrImage && (
         <img
-          src={suppliedQr || generatedQr}
+          src={qrImage}
           alt="Donation QR code"
           className="donation-qr"
         />

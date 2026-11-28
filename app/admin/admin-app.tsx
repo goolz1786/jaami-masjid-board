@@ -168,7 +168,7 @@ export function AdminApp({ role = 'editor' }: { role?: 'admin' | 'editor' }) {
     donation: defaultDonation,
     lastUpdated: new Date().toISOString(),
   });
-  const [loading, setLoading] = useState(true);
+  const [loadPhase, setLoadPhase] = useState<'loading' | 'ready' | 'failed'>('loading');
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [programmeDraft, setProgrammeDraft] = useState<Programme | null>(null);
@@ -212,15 +212,21 @@ export function AdminApp({ role = 'editor' }: { role?: 'admin' | 'editor' }) {
     }
     if (!response.ok) throw new Error('Could not load management data.');
     setState((await response.json()) as DisplayState);
-    setLoading(false);
+    setLoadPhase('ready');
   }, []);
 
-  useEffect(() => {
-    void load().catch((e: Error) => {
-      setError(e.message);
-      setLoading(false);
-    });
+  const loadInitial = useCallback(async () => {
+    try {
+      await load();
+    } catch {
+      setError('Could not load management data.');
+      setLoadPhase('failed');
+    }
   }, [load]);
+
+  useEffect(() => {
+    void loadInitial();
+  }, [loadInitial]);
 
   const save = useCallback(
     async (
@@ -247,6 +253,7 @@ export function AdminApp({ role = 'editor' }: { role?: 'admin' | 'editor' }) {
   );
 
   useEffect(() => {
+    if (loadPhase !== 'ready') return;
     const modelContext = (
       document as Document & {
         modelContext?: {
@@ -303,7 +310,7 @@ export function AdminApp({ role = 'editor' }: { role?: 'admin' | 'editor' }) {
       /* WebMCP is optional outside supported browsers. */
     }
     return () => lifecycle.abort();
-  }, [save, state.settings]);
+  }, [loadPhase, save, state.settings]);
 
   const featured =
     state.programmes.find((p) => p.featured) ?? state.programmes[0];
@@ -505,10 +512,21 @@ export function AdminApp({ role = 'editor' }: { role?: 'admin' | 'editor' }) {
               {error}
             </div>
           )}
-          {loading ? (
+          {loadPhase === 'loading' ? (
             <div className="grid min-h-[60vh] place-items-center text-muted-foreground">
               Loading management area…
             </div>
+          ) : loadPhase === 'failed' ? (
+            <Button
+              variant="outline"
+              onClick={() => {
+                setLoadPhase('loading');
+                setError('');
+                void loadInitial();
+              }}
+            >
+              Try again
+            </Button>
           ) : (
             <>
               {section === 'Dashboard' && (
@@ -519,7 +537,7 @@ export function AdminApp({ role = 'editor' }: { role?: 'admin' | 'editor' }) {
                         Assalaamu Alaikum
                       </h2>
                       <p className="mt-1 text-muted-foreground">
-                        Here is what is currently showing on the board.
+                        Manage your programmes, notices and display previews.
                       </p>
                     </div>
                     <Button
@@ -529,7 +547,7 @@ export function AdminApp({ role = 'editor' }: { role?: 'admin' | 'editor' }) {
                       <MonitorPlay /> Live preview
                     </Button>
                   </div>
-                  <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                  <div className="grid gap-4 sm:grid-cols-3">
                     <StatCard
                       label="Featured programme"
                       value={featured?.title ?? 'None'}
@@ -544,11 +562,6 @@ export function AdminApp({ role = 'editor' }: { role?: 'admin' | 'editor' }) {
                       label="Scheduled items"
                       value={scheduled}
                       icon={BellRing}
-                    />
-                    <StatCard
-                      label="Display status"
-                      value={<span className="text-green-700">Online</span>}
-                      icon={MonitorPlay}
                     />
                   </div>
                   <div className="mt-6 grid gap-5 xl:grid-cols-[1.6fr_1fr]">

@@ -119,8 +119,12 @@ if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed.' }
 if (-not (Test-WorkerdRuntime)) {
   throw 'The Cloudflare Windows runtime could not start. Install or repair Microsoft Visual C++ 2015-2022 Redistributable (x64), restart Windows, and run this installer again.'
 }
+Write-Host "Building with Node $(& node.exe --version) and npm $(& npm.cmd --version)..."
 & npm.cmd run build
-if ($LASTEXITCODE -ne 0) { throw 'The production build failed.' }
+if ($LASTEXITCODE -ne 0) {
+  $buildExit = $LASTEXITCODE
+  throw ('The production build failed (npm exit {0}, 0x{0:X8}). Keep the build output above for diagnosis.' -f $buildExit)
+}
 
 $migrationComplete = $false
 $previousCI = $env:CI
