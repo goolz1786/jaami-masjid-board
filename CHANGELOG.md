@@ -1,5 +1,11 @@
 # Changelog
 
+## Portrait poster playback
+
+- The portrait board checks uploaded JPEG, PNG and WebP dimensions before decoding, draws them at up to 1920 pixels on the long edge, and releases the temporary image when finished.
+- Portrait PDF pages use the same display size limit. The poster stays on screen for its full slot after loading. Oversized or failed posters fall back and the rotation continues.
+- Existing media stays in the library. If an oversized image cannot display, make a new copy at 1080 by 1920 and use that copy on the notice.
+
 ## 2026-11-30 — Windows upgrade staging and Janazah editing
 
 - Display imported Janazah pickup, salaah and burial times in the site's Johannesburg scheduling convention. Preserve the exact imported timestamps when editing other fields.

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useBoardState } from '@/hooks/use-board-state';
 import { contentVisibleOnBoard } from '@/lib/board-preview';
 import {
@@ -21,6 +21,8 @@ import { IslamicCorner } from '@/components/islamic-corner';
 import { JanazahTakeover } from '@/components/janazah-takeover';
 import { NikahTakeover } from '@/components/nikah-takeover';
 import { PdfPoster } from '@/components/pdf-poster';
+import { PortraitPosterImage } from '@/components/portrait-poster-image';
+import { PORTRAIT_POSTER_LONG_EDGE } from '@/lib/portrait-poster-media';
 import { UrgentTakeover } from '@/components/urgent-takeover';
 import { useIndependentCarousel } from '@/hooks/use-independent-carousel';
 import { useTakeoverCycle } from '@/hooks/use-takeover-cycle';
@@ -29,6 +31,7 @@ import {
   buildPosterPages,
   posterLayoutClass,
   shouldRotatePosterPages,
+  type PosterPage,
 } from '@/lib/community-posters';
 import {
   formatBoardDate,
@@ -284,22 +287,41 @@ function LadiesTaleemPanel({ item }: { item?: ContentItem }) {
   );
 }
 
-function PosterMedia({ item }: { item: ContentItem }) {
+function posterMediaKey(item: ContentItem) {
+  return `${item.id}:${item.imageUrl}`;
+}
+
+function PosterMedia({
+  item,
+  onReady,
+}: {
+  item: ContentItem;
+  onReady: (key: string) => void;
+}) {
+  const mediaKey = posterMediaKey(item);
+  const done = useCallback(() => onReady(mediaKey), [mediaKey, onReady]);
   const isPdf =
     item.details.posterMimeType === 'application/pdf' ||
     item.imageUrl.toLowerCase().includes('.pdf');
-  if (isPdf) return <PdfPoster src={item.imageUrl} title={item.title} />;
-  return <img src={item.imageUrl} alt={item.title} />;
+  if (isPdf) {
+    return <PdfPoster src={item.imageUrl} title={item.title} maxDimension={PORTRAIT_POSTER_LONG_EDGE} onSettled={done} />;
+  }
+  if (item.imageUrl.startsWith('/api/media/')) {
+    return <PortraitPosterImage src={item.imageUrl} title={item.title} onSettled={done} />;
+  }
+  return <img src={item.imageUrl} alt={item.title} decoding="async" onLoad={done} onError={done} />;
 }
 
 function PosterWall({
   items,
   pageNumber,
   pageCount,
+  onPosterReady,
 }: {
   items: ContentItem[];
   pageNumber: number;
   pageCount: number;
+  onPosterReady: (key: string) => void;
 }) {
   return (
     <section className="community-panel posters-card">
@@ -319,7 +341,7 @@ function PosterWall({
         >
           {items.map((item) => (
             <article className="poster-frame" key={item.id}>
-              <PosterMedia item={item} />
+              <PosterMedia key={item.imageUrl} item={item} onReady={onPosterReady} />
               <div className="poster-caption">
                 <strong>{item.title}</strong>
                 {item.details.organisationName && (
@@ -379,10 +401,16 @@ export default function CommunityDisplayPage() {
   const nikah = useIndependentCarousel(nikahItems, 15, 1700);
   const sick = useIndependentCarousel(sickItems, 15, 3200);
   const taleem = useIndependentCarousel(taleemItems, 20, 4700);
+  const [readyPoster, setReadyPoster] = useState('');
+  const isPosterReady = useCallback(
+    (page: PosterPage) => page.items.every((item) => posterMediaKey(item) === readyPoster),
+    [readyPoster],
+  );
   const rotatingPosterPage = useIndependentCarousel(
     shouldRotatePosterPages(posters.length) ? posterPages : [],
     state.settings.communityPosterInterval || 18,
     0,
+    isPosterReady,
   );
   const posterPage = rotatingPosterPage ?? posterPages[0];
   const takeovers = useMemo(
@@ -456,6 +484,7 @@ export default function CommunityDisplayPage() {
           items={posterPage?.items ?? []}
           pageNumber={posterPageIndex + 1}
           pageCount={posterPages.length}
+          onPosterReady={setReadyPoster}
         />
         <section className="community-bottom-row">
           <NikahPanel item={nikah} timeZone={timeZone} />
