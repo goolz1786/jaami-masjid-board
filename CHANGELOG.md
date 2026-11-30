@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-11-30 — Windows upgrade staging and Janazah editing
+
+- Display imported Janazah pickup, salaah and burial times in the site's Johannesburg scheduling convention. Preserve the exact imported timestamps when editing other fields.
+- Check the board runner, worker processes and listener before creating a backup or attempting a restart. A detached worker with uncertain ownership stops maintenance and recovery attempts until it is identified.
+- Build the Windows update separately while the existing board runs. Verify the backup and the staged copy of the database and uploads before switching folders. If activation fails, restore the retained previous installation and task definitions. Keep the failed candidate for recovery of any newer data.
+- The Windows release still requires the masjid server check in the update plan.
+
 ## 2026-11-28 — Display corrections and Windows upgrade review
 
 - Use the active donation campaign's QR image or URL before falling back to the default fund. Keep a generated QR tied to its current destination during rotation.

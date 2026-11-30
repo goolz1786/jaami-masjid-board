@@ -18,6 +18,7 @@ $fixtures = Join-Path $env:RUNNER_TEMP ('jaami-rehearsal-' + [Guid]::NewGuid().T
 $releaseDir = Join-Path $env:RUNNER_TEMP 'jaami-release-candidate'
 $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $runtimeHelper = Join-Path $PSScriptRoot 'windows-release-rehearsal.mjs'
+$testFailure = $env:JAAMI_REHEARSAL_SCENARIO -eq 'activation-failure'
 
 if ((Test-Path -LiteralPath $board) -or (Test-Path -LiteralPath $releaseDir) -or
     (Get-ScheduledTask -TaskName $service,$watchdog -ErrorAction SilentlyContinue) -or
@@ -95,6 +96,36 @@ try {
   $previousHashes = @{}
   foreach ($path in $checkedFiles) {
     $previousHashes[$path] = (Get-FileHash -LiteralPath (Join-Path $board $path)).Hash
+  }
+  if ($testFailure) {
+    # Mutate only this job's disposable extracted copy. The release ZIP is untouched.
+    $installer = Join-Path $update 'scripts\windows\Install-Board.ps1'
+    Add-Content -LiteralPath $installer -Value @'
+
+if ($UsePreparedBuild) {
+  Set-Content -LiteralPath (Join-Path $projectRoot '.board-data\synthetic-failed-activation') -Value 'keep the failed copy'
+  throw 'Synthetic failure after registering and starting the board and watchdog'
+}
+'@
+    & $ps -NoProfile -ExecutionPolicy Bypass -File (Join-Path $update 'scripts\windows\Upgrade-Board.ps1')
+    if ($LASTEXITCODE -eq 0) { throw 'The synthetic activation failure was not reported.' }
+    Wait-ForBoard
+    Run-Native node.exe @($runtimeHelper, 'verify', $fixtures)
+    foreach ($path in $checkedFiles) {
+      if ((Get-FileHash -LiteralPath (Join-Path $board $path)).Hash -ne $previousHashes[$path]) {
+        throw "Automatic rollback did not restore $path."
+      }
+    }
+    if ((Export-ScheduledTask -TaskName $service) -ne $previousTask) { throw 'Automatic rollback did not restore the prior service definition.' }
+    if (Get-ScheduledTask -TaskName $watchdog -ErrorAction SilentlyContinue) { throw 'Automatic rollback left a newly created watchdog task.' }
+    if ((Get-FirewallSettings) -ne $previousFirewall) { throw 'Automatic rollback changed the previous firewall rule.' }
+    if (Test-Path -LiteralPath (Join-Path $board '.board-data\synthetic-failed-activation')) { throw 'Failed candidate data entered the restored board.' }
+    $retained = @(Get-ChildItem -LiteralPath (Split-Path $board -Parent) -Filter 'JaamiMasjidBoard-upgrade-*' -Directory)
+    if ($retained.Count -ne 1 -or -not (Test-Path -LiteralPath (Join-Path $retained[0].FullName 'candidate\.board-data\synthetic-failed-activation'))) {
+      throw 'Automatic rollback did not retain the failed candidate data.'
+    }
+    Write-Host 'PASS: Native activation failure restored the old Windows task, offline build and original data, and retained the failed candidate.'
+    return
   }
   $offlineModules = Join-Path $fixtures 'previous-node-modules'
   & robocopy.exe (Join-Path $board 'node_modules') $offlineModules /E /XJ /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null

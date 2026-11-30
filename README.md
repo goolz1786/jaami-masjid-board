@@ -74,7 +74,7 @@ Once a replacement Windows release has passed the rehearsal in the update plan:
 3. Open the extracted package folder containing `UPGRADE-WINDOWS.cmd` and run it as administrator.
 4. Wait for **Upgrade complete**, sign in again with the existing password, and check both displays.
 
-The default installed location is `C:\JaamiMasjidBoard`. The upgrader requires the existing configuration and data folder, creates a mandatory SHA-256-verified backup, preserves credentials/database/uploads, and applies a repeatable additive schema upgrade. It retains legacy schedule data. It stops on failure and prints the rollback snapshot path.
+The default installed location is `C:\JaamiMasjidBoard`. The upgrader builds in a separate protected folder while the current board runs. It then verifies a backup and a copy of the existing data before switching to the staged build. The complete previous folder and Windows task definitions are retained for automatic rollback on activation failure.
 
 Automatic service setup requires `%SystemDrive%\JaamiMasjidBoard`; the upgrader rejects other locations even if `-InstallPath` is supplied. An installation elsewhere requires a separately reviewed migration.
 
@@ -124,7 +124,7 @@ To remove the Windows autostart service and firewall rule, double-click **`UNINS
 
 Read [START-HERE-UPDATE.txt](START-HERE-UPDATE.txt) and the [security review](docs/SECURITY-REVIEW.md). The [older printable guide](docs/Windows-Update-Guide.pdf) covers the original preserving-data workflow; current text instructions take precedence for security changes.
 
-The updater checks the previous installation, stops the service, verifies a backup of the credentials, data, uploads and previous app/build, then copies the new application files and runs the installer. A failure after copying requires recovery. See the [detailed upgrade and recovery procedure](UPDATE-EXISTING-WINDOWS-SERVER.txt) and the rehearsal requirements in the update plan.
+Use the [detailed upgrade and recovery procedure](UPDATE-EXISTING-WINDOWS-SERVER.txt) for prerequisites, cutover and recovery. The release still needs the target-server checks in the update plan.
 
 ## Packaging a release
 

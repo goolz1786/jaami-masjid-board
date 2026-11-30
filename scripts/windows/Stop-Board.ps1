@@ -1,6 +1,37 @@
+[CmdletBinding()]
+param([string]$InstallPath, [switch]$LibraryOnly)
+
 $ErrorActionPreference = 'Stop'
-$ProjectRoot = Resolve-Path (Join-Path $PSScriptRoot '..\..')
-$pidFile = Join-Path $ProjectRoot '.board-runtime\board.pid.json'
+. (Join-Path $PSScriptRoot 'Board-Processes.ps1')
+
+function Stop-BoardScheduledTask([string]$Name) {
+  Stop-ScheduledTask -TaskName $Name -ErrorAction Stop
+  $deadline = (Get-Date).AddSeconds(20)
+  do {
+    $task = Get-ScheduledTask -TaskName $Name -ErrorAction Stop
+    if ($task.State -in @('Ready', 'Disabled')) { return }
+    Start-Sleep -Milliseconds 250
+  } while ((Get-Date) -lt $deadline)
+  throw "Scheduled task '$Name' did not stop. Maintenance stopped before continuing."
+}
+
+function Stop-BoardForMaintenance([string]$Root, $ServiceTask, $WatchdogTask) {
+  if ($WatchdogTask -and $WatchdogTask.State -eq 'Running') {
+    Stop-BoardScheduledTask -Name $WatchdogTask.TaskName
+  }
+  $serviceRunning = $ServiceTask -and $ServiceTask.State -eq 'Running'
+  & (Join-Path $PSScriptRoot 'Stop-UpgradeRunner.ps1') -InstallPath $Root -RequireRunner:$serviceRunning
+  # Stopping the task first can detach a worker holding the database.
+  Assert-BoardStopped -Root $Root
+  if ($serviceRunning) {
+    Stop-BoardScheduledTask -Name $ServiceTask.TaskName
+    Assert-BoardStopped -Root $Root
+  }
+}
+
+if ($LibraryOnly) { return }
+if (-not $InstallPath) { $InstallPath = Join-Path $PSScriptRoot '..\..' }
+$root = (Resolve-Path -LiteralPath $InstallPath).Path
 $serviceTask = Get-ScheduledTask -TaskName 'Jaami Masjid Display Service' -ErrorAction SilentlyContinue
 $watchdogTask = Get-ScheduledTask -TaskName 'Jaami Masjid Display Watchdog' -ErrorAction SilentlyContinue
 if (($serviceTask -and $serviceTask.State -eq 'Running') -or ($watchdogTask -and $watchdogTask.State -eq 'Running')) {
@@ -8,27 +39,11 @@ if (($serviceTask -and $serviceTask.State -eq 'Running') -or ($watchdogTask -and
   $principal = [Security.Principal.WindowsPrincipal]::new($identity)
   if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     $elevated = Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList @(
-      '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`""
+      '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-InstallPath', "`"$root`""
     ) -Wait -PassThru
-    exit $elevated.ExitCode
+    if ($elevated.ExitCode -ne 0) { throw "Board shutdown failed in the administrator session (exit $($elevated.ExitCode))." }
+    return
   }
-  # Stop the watchdog first so intentional maintenance is not undone.
-  if ($watchdogTask -and $watchdogTask.State -eq 'Running') { Stop-ScheduledTask -TaskName $watchdogTask.TaskName }
-  if ($serviceTask -and $serviceTask.State -eq 'Running') { Stop-ScheduledTask -TaskName $serviceTask.TaskName }
-  Start-Sleep -Seconds 1
 }
-if (-not (Test-Path $pidFile)) { Write-Host 'No managed board process is recorded.'; exit 0 }
-$record = Get-Content $pidFile -Raw | ConvertFrom-Json
-$processInfo = Get-CimInstance Win32_Process -Filter "ProcessId=$([int]$record.pid)" -ErrorAction SilentlyContinue
-if ($processInfo -and $processInfo.CommandLine -like "*$($ProjectRoot.Path)*Run-Board.ps1*") {
-  taskkill.exe /PID $record.pid /T /F | Out-Null
-  if ($LASTEXITCODE -ne 0) { throw 'The managed board process could not be stopped.' }
-  $deadline = (Get-Date).AddSeconds(20)
-  do {
-    Start-Sleep -Milliseconds 500
-    $listener = Get-NetTCPConnection -LocalPort 3000 -State Listen -ErrorAction SilentlyContinue
-  } until (-not $listener -or (Get-Date) -gt $deadline)
-  if ($listener) { throw 'The board process stopped but port 3000 did not close.' }
-}
-Remove-Item -LiteralPath $pidFile -Force
+Stop-BoardForMaintenance -Root $root -ServiceTask $serviceTask -WatchdogTask $watchdogTask
 Write-Host 'Board stopped. Its database and uploads were retained.' -ForegroundColor Green

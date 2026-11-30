@@ -1,4 +1,5 @@
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'Board-Processes.ps1')
 $ProjectRoot = Resolve-Path (Join-Path $PSScriptRoot '..\..')
 Set-Location $ProjectRoot
 $runtime = Join-Path $ProjectRoot '.board-runtime'
@@ -22,6 +23,7 @@ try {
 
 if (-not (Test-Path 'dist\server\index.js')) { throw 'Production build is missing. Run Setup-Board.ps1.' }
 if (-not (Test-Path '.env')) { throw '.env is missing. Run Setup-Board.ps1.' }
+Assert-BoardStopped -Root $ProjectRoot.Path
 $launchId = '{0}-{1}' -f (Get-Date -Format 'yyyyMMdd-HHmmss'), [Guid]::NewGuid().ToString('N').Substring(0, 8)
 $stdout = Join-Path $runtime "launcher-$launchId.log"
 $stderr = Join-Path $runtime "launcher-error-$launchId.log"
@@ -35,7 +37,13 @@ do {
   if (-not $ready) { Start-Sleep -Seconds 2 }
 } until ($ready -or (Get-Date) -gt $deadline -or $process.HasExited)
 if (-not $ready) {
-  if (Test-Path -LiteralPath $pidFile) { Remove-Item -LiteralPath $pidFile -Force }
+  # A timed-out launcher may still have a worker with the database open.
+  $recorded = Get-ManagedBoardRunner -Root $ProjectRoot.Path
+  if ($recorded -and $recorded.ProcessId -eq $process.Id) {
+    try {
+      & (Join-Path $PSScriptRoot 'Stop-UpgradeRunner.ps1') -InstallPath $ProjectRoot.Path -RequireRunner
+    } catch { Write-Warning "The launched worker could not be safely stopped: $($_.Exception.Message)" }
+  }
   throw "The board did not start. Review $stderr and the newest board-error-*.log in $runtime."
 }
 Start-BoardWatchdog

@@ -11,7 +11,11 @@ permissions:
 jobs:
   windows-rehearsal:
     runs-on: windows-2025
-    timeout-minutes: 35
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [upgrade, activation-failure]
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -19,8 +23,11 @@ jobs:
           fetch-depth: 0
       - name: Run the installer, updater and rollback on synthetic data
         shell: powershell
+        env:
+          JAAMI_REHEARSAL_SCENARIO: ${{ matrix.scenario }}
         run: ./tests/windows-release-rehearsal.ps1
       - name: Save the tested candidate ZIP
+        if: matrix.scenario == 'upgrade'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: windows-rehearsal-candidate

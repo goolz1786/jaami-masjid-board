@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Eye, ImagePlus, Save, Upload } from 'lucide-react';
 import { NoticePreview } from './notice-preview';
+import { formatJanazahTimeInput } from '@/lib/board-dates';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
@@ -243,20 +244,29 @@ export function ContentDialog({
               />
             </Field>
           </>
-          {fields.map(([key, label, type]) => (
-            <Field key={key} label={label}>
-              <Input
-                type={type}
-                value={value.details[key] ?? ''}
-                onChange={(event) =>
-                  setValue({
-                    ...value,
-                    details: { ...value.details, [key]: event.target.value },
-                  })
-                }
-              />
-            </Field>
-          ))}
+          {fields.map(([key, label, type]) => {
+            const janazahTime =
+              value.type === 'JANAZAH' && type === 'datetime-local';
+            const rawValue = value.details[key] ?? '';
+            return (
+              <Field
+                key={key}
+                label={janazahTime ? `${label} (Johannesburg time)` : label}
+              >
+                <Input
+                  type={type}
+                  step={janazahTime ? '0.001' : undefined}
+                  value={janazahTime ? formatJanazahTimeInput(rawValue) : rawValue}
+                  onChange={(event) =>
+                    setValue({
+                      ...value,
+                      details: { ...value.details, [key]: event.target.value },
+                    })
+                  }
+                />
+              </Field>
+            );
+          })}
           <Field label="Priority">
             <Select
               value={value.priority}

@@ -10,6 +10,7 @@ function Get-ScheduledTask { param($TaskName, $ErrorAction) [pscustomobject]@{ T
 function Start-ScheduledTask { param($TaskName, $ErrorAction) Set-Content -LiteralPath (Join-Path $PSScriptRoot '..\..\watchdog-started.txt') -Value $TaskName }
 '@
   $script = Join-Path $scripts 'Start-Board.ps1'
+  Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\scripts\windows\Board-Processes.ps1') -Destination $scripts
   Set-Content -LiteralPath $script -Value ($mocks + "`r`n" + $source) -Encoding UTF8
   & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script
   if ($LASTEXITCODE -ne 0) { throw "Start helper failed with $LASTEXITCODE" }

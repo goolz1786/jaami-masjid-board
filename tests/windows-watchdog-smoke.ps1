@@ -7,6 +7,8 @@ $script:managed = $null
 $script:validTask = $true
 $script:descendant = $false
 $script:unverifiedRunner = $false
+$script:detachedWorker = $null
+$script:workerAfterStop = $null
 $script:simulateNewRun = $false
 $script:lastRunTime = (Get-Date).AddMinutes(-10)
 . (Join-Path $PSScriptRoot '..\scripts\windows\Watch-Board.ps1') -LibraryOnly
@@ -17,8 +19,8 @@ function Get-ScheduledTask { param($TaskName, $ErrorAction) return [pscustomobje
 function Get-ScheduledTaskInfo { param($TaskName, $ErrorAction) return [pscustomobject]@{ LastRunTime = $script:lastRunTime } }
 function Test-BoardTaskDefinition { param($Task, $Root) return $script:validTask }
 function Get-ManagedBoardRunner { param($Root) return $script:managed }
-function Get-BoardRunnerCandidates { param($Root) if ($script:unverifiedRunner) { return [pscustomobject]@{ ProcessId=2222 } } }
-function Stop-ManagedBoardRunner { param($Process) $script:events.Add("stop-pid-$($Process.ProcessId)"); $script:listening = $false; if ($script:simulateNewRun) { $script:lastRunTime = Get-Date } }
+function Get-InstalledBoardProcesses { param($Root) if ($script:detachedWorker) { $script:detachedWorker }; if ($script:unverifiedRunner) { [pscustomobject]@{ ProcessId=2222 } } }
+function Stop-ManagedBoardRunner { param($Process) $script:events.Add("stop-pid-$($Process.ProcessId)"); $script:listening = $false; $script:detachedWorker = $script:workerAfterStop; if ($script:simulateNewRun) { $script:lastRunTime = Get-Date } }
 function Test-BoardProcessTree { param($ProcessId, $Runner) return $script:descendant }
 function Stop-ScheduledTask { param($TaskName, $ErrorAction) $script:events.Add('stop-task'); $script:taskState = 'Ready' }
 function Start-ScheduledTask { param($TaskName, $ErrorAction) $script:events.Add('start-task'); $script:taskState = 'Running' }
@@ -34,9 +36,20 @@ Invoke-BoardRecovery -Root 'C:\TestBoard'
 if (@($script:events | Where-Object { $_ -in @('stop-task','start-task') }).Count) { throw 'A listener of unknown ownership must never be stopped.' }
 
 $script:events.Clear(); $script:listening = $false; $script:taskState = 'Ready'
+$script:detachedWorker = [pscustomobject]@{ ProcessId=4567; Name='workerd.exe' }
+if (Invoke-BoardRecovery -Root 'C:\TestBoard') { throw 'Watchdog restarted over a detached worker without a port or runner.' }
+if (@($script:events | Where-Object { $_ -like 'stop-pid-*' -or $_ -in @('stop-task','start-task') }).Count) { throw 'A detached worker must be left untouched.' }
+$script:detachedWorker = $null
+$script:events.Clear()
 $script:managed = [pscustomobject]@{ ProcessId = 2372 }
 Invoke-BoardRecovery -Root 'C:\TestBoard'
 if (($script:events -join ',') -notmatch 'stop-pid-2372.*start-task') { throw 'An identified orphan must be stopped before restarting the board.' }
+
+$script:events.Clear(); $script:taskState = 'Ready'
+$script:workerAfterStop = [pscustomobject]@{ ProcessId=4568; Name='node.exe' }
+if (Invoke-BoardRecovery -Root 'C:\TestBoard') { throw 'Watchdog restarted with a worker left behind after runner shutdown.' }
+if (-not ($script:events -contains 'stop-pid-2372') -or ($script:events -contains 'start-task')) { throw 'A residual worker must prevent restart.' }
+$script:detachedWorker = $null; $script:workerAfterStop = $null
 
 $script:events.Clear(); $script:taskState = 'Running'; $script:managed = $null
 Invoke-BoardRecovery -Root 'C:\TestBoard'
@@ -149,7 +162,6 @@ try {
   $script:events.Clear()
   function Test-BoardResponse { return $false }
   function Get-BoardListeners { }
-  function Get-BoardRunnerCandidates { param($Root) return @() }
   function Write-WatchdogLog { param($Message) $script:events.Add("log-$Message") }
   $recovered = Invoke-BoardRecovery -Root $fixture
   $child.Refresh()

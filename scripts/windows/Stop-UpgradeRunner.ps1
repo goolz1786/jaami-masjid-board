@@ -2,18 +2,7 @@
 param([string]$InstallPath, [switch]$RequireRunner, [switch]$LibraryOnly)
 
 $ErrorActionPreference = 'Stop'
-$asLibrary = $LibraryOnly.IsPresent
-. (Join-Path $PSScriptRoot 'Watch-Board.ps1') -LibraryOnly
-
-function Get-InstalledBoardProcesses([string]$Root) {
-  $wrangler = Join-Path $Root 'node_modules\wrangler\wrangler-dist\cli.js'
-  $runtime = (Join-Path $Root 'node_modules').TrimEnd('\') + '\'
-  Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object {
-    ($_.Name -eq 'workerd.exe' -and $_.ExecutablePath -and $_.ExecutablePath.StartsWith($runtime, [StringComparison]::OrdinalIgnoreCase)) -or
-    ($_.Name -eq 'node.exe' -and $_.CommandLine -and $_.CommandLine.IndexOf($wrangler, [StringComparison]::OrdinalIgnoreCase) -ge 0) -or
-    (Test-BoardRunnerCommandLine -Process $_ -Root $Root)
-  }
-}
+. (Join-Path $PSScriptRoot 'Board-Processes.ps1')
 
 function Get-UpgradeProcessTree($Runner) {
   $processes = @(Get-CimInstance Win32_Process -ErrorAction Stop)
@@ -49,12 +38,13 @@ function Wait-UpgradeProcessTree($Processes) {
 
 function Stop-UpgradeRunner([string]$Root, [switch]$RequireRunner) {
   $runner = Get-ManagedBoardRunner -Root $Root
-  $candidates = @(Get-InstalledBoardProcesses -Root $Root)
   if ($RequireRunner -and -not $runner) { throw 'The running board has no verified runner. Upgrade stopped before changing files; inspect the running processes.' }
-  foreach ($process in $candidates) {
-    if (-not $runner -or -not (Test-BoardProcessTree -ProcessId ([int]$process.ProcessId) -Runner $runner)) {
-      throw 'An unexpected board process exists. Upgrade stopped before changing files; inspect the running processes.'
-    }
+  if (-not (Test-InstalledBoardProcessesOwnedByRunner -Root $Root -Runner $runner)) {
+    throw 'An unexpected board process exists. Nothing was stopped; inspect the running processes.'
+  }
+  $listeners = @(Get-BoardListeners)
+  if ($listeners.Count -and -not (Test-BoardListenersOwnedByRunner -Listeners $listeners -Runner $runner)) {
+    throw 'Port 3000 has an unknown owner. Nothing was stopped.'
   }
   if (-not $runner) { return }
   $current = Get-ManagedBoardRunner -Root $Root
@@ -70,5 +60,5 @@ function Stop-UpgradeRunner([string]$Root, [switch]$RequireRunner) {
   Wait-UpgradeProcessTree -Processes $tree
 }
 
-if ($asLibrary) { return }
+if ($LibraryOnly) { return }
 Stop-UpgradeRunner -Root $InstallPath -RequireRunner:$RequireRunner

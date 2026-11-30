@@ -33,7 +33,22 @@ Start-Sleep -Seconds 90
   $holderPid = [int](Get-Content -LiteralPath (Join-Path $runtime 'locked'))
   $holderProcess = Get-CimInstance Win32_Process -Filter "ProcessId=$holderPid"
   Write-Host "Disposable lock holder: PID $holderPid, parent $($holderProcess.ParentProcessId); runner PID $($runner.Id)."
-  & (Join-Path $PSScriptRoot '..\scripts\windows\Stop-UpgradeRunner.ps1') -InstallPath $fixture -RequireRunner
+  . (Join-Path $PSScriptRoot '..\scripts\windows\Stop-Board.ps1') -LibraryOnly
+  $global:jaamiMaintenanceStops = [Collections.Generic.List[string]]::new()
+  function Get-NetTCPConnection { param($State, $ErrorAction) }
+  function Get-ScheduledTask { param($TaskName, $ErrorAction) [pscustomobject]@{ State='Ready' } }
+  function Stop-ScheduledTask {
+    param($TaskName, $ErrorAction)
+    $global:jaamiMaintenanceStops.Add($TaskName)
+    if ($TaskName -eq 'service') {
+      # The database is exclusively locked until the verified tree exits.
+      Get-FileHash -LiteralPath $db -Algorithm SHA256 -ErrorAction Stop | Out-Null
+    }
+  }
+  $service = [pscustomobject]@{ TaskName='service'; State='Running' }
+  $watchdog = [pscustomobject]@{ TaskName='watchdog'; State='Running' }
+  Stop-BoardForMaintenance -Root $fixture -ServiceTask $service -WatchdogTask $watchdog
+  if (($global:jaamiMaintenanceStops -join ',') -ne 'watchdog,service') { throw 'Maintenance stopped tasks in the wrong order.' }
   Get-FileHash -LiteralPath $db -Algorithm SHA256 -ErrorAction Stop | Out-Null
   if ([IO.File]::ReadAllText($db) -ne 'test notices') { throw 'The database contents changed.' }
   Write-Host 'PASS: stopping the verified runner releases a real locked database without changing its contents.'

@@ -12,7 +12,9 @@ The October PDF predates the Windows upgrade failures.
 
 Use this update on the SERVER PC that already runs the app. The default
 installation path is C:\JaamiMasjidBoard. A display-only PC needs no app upgrade.
-The server needs internet access for npm dependencies and Windows prerequisites.
+The server needs working Node.js 22.13 or newer, the x64 Visual C++ runtime,
+and internet access for npm. Make room for the new build and a second copy
+of the board data and backup files on the system drive.
 
 1. EXTRACT TO A SEPARATE FOLDER
 
@@ -33,10 +35,9 @@ Automatic service setup requires %SystemDrive%\JaamiMasjidBoard. Other paths
 are rejected even when -InstallPath is supplied; relocation needs a separately
 reviewed migration.
 
-Before stopping the service, the upgrade checks for a nonempty .env, lockfile,
-server entry, client JavaScript and D1 database in the supported Windows layout.
-It stops the board and creates a mandatory ZIP backup before replacing files.
-Every stored file is checked with SHA-256, including hidden database/blob files.
+While the existing board is running, the updater checks the old installation,
+prepares the new version in a separate protected folder and builds it. If that
+fails, the current board keeps running. Only a successful build begins cutover.
 
 The backup includes .env, .board-data, uploads, source, package-lock.json and
 the previous production build. Dependencies are reinstallable and excluded.
@@ -44,11 +45,11 @@ It is stored in the installed board's backups folder; its path is printed.
 The backup contains credentials: keep it private and copy it to another drive.
 The release ZIP contains no credentials, database or uploaded files.
 
-The upgrade copies app files in place without deleting the installation.
-It excludes .env*, .dev.vars*, .board-data, .wrangler, uploads, media, runtime
-logs and previous backups. It checks that .env is unchanged, reinstalls
-dependencies, builds, applies an additive schema upgrade and restarts the board.
-If installation/build fails, it reports the rollback snapshot and stops.
+At cutover the updater stops the board, verifies a rollback ZIP and checks
+that the staged copies of .env, database and uploads match the originals.
+It keeps the complete previous folder, including its dependencies, in the
+printed recovery location. It activates the staged build and migrates only
+the copied data. The ordinary server path and URLs stay the same.
 
 3. CHECK THE BOARD
 
@@ -98,6 +99,16 @@ Previously included fixes:
 - A failed database read returns HTTP 503 instead of a blank "healthy" board.
 
 5. RECOVERY IF THE UPGRADE FAILS
+
+The staged updater automatically tries to restore the previous folder and its
+Windows task definitions if activation fails. It prints the recovery folder
+and keeps the failed candidate and its data separately. A build failure
+before shutdown does not require rollback. If automatic rollback reports an
+error, keep the recovery folder and the verified ZIP. Record the printed
+paths and ask for help before attempting a manual restore.
+
+The file-copy procedure below is for older packages without a retained
+installation. It is not needed for a successful automatic rollback.
 
 These file recovery steps alone cannot restore the old Windows task
 definitions, task account, permissions or firewall settings. Before a live

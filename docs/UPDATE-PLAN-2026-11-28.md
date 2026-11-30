@@ -11,12 +11,13 @@ The two [8 November recovery previews](https://github.com/goolz1786/jaami-masjid
 - The Windows upgrader checks that the existing credentials, dependency lockfile, server build, client JavaScript and D1 database are present and nonempty before stopping the board. Archive verification still checks the files it copies. A full restore needs a separate rehearsal.
 - The installer prints its Node and npm versions before building and includes the npm exit status in build failures. The underlying Windows crash remains open.
 
-## What to fix before the next Windows release
+## Remaining checks before the next Windows release
 
-1. **Build before cutover.** The current updater copies files into the running installation's folder before installing dependencies and building. Rehearse building the exact locked source on matching Windows first. Prepare the release outside the live folder, test the Windows build and runtime, and keep the previous app and dependencies available for rollback without another network install.
-2. **Prove full rollback.** Save the previous app, database, uploads and configuration. Capture the matching scheduled tasks, service identity and permissions, and firewall rule. The current file restore does not restore those Windows settings. Rehearse a failure after the new tasks have been registered. Check that the old board comes back with its original data and survives a reboot.
-3. **Handle detached Windows workers.** The upgrade stop path checks the verified runner, but the standalone stop and backup paths can stop the task before the process tree is collected. The watchdog can miss a worker that still holds the database after its runner disappears. Reuse verified process handling across recovery and maintenance, and test an actual file lock on a disposable Windows copy. See [Windows recovery notes](WINDOWS-RECOVERY.md).
-4. **Correct imported Janazah times in the editor.** The webhook stores ISO timestamps with an offset. The editor currently passes those values to a field that expects a local time, which can appear blank. Convert them to the board timezone for editing and preserve the original instant when the field is unchanged.
+The 30 November fixes build the update separately, verify the data copy before switching versions, and retain the complete previous installation and task definitions for rollback. Maintenance and the watchdog now detect a detached worker before trying to start the board again. Imported Janazah times display in Johannesburg time in the editor, with the original timestamp preserved unless that time is edited.
+
+1. **Check the masjid PC.** Record its Windows and Node versions and the earlier crash details. Rehearse the exact candidate on compatible Windows before choosing a release for that PC.
+2. **Verify activation and automatic rollback.** Confirm the old installation still works after a failed build, and after a deliberate activation failure. The previous app, task definitions, database and uploads must be usable without an online reinstall. Check both displays after a planned reboot on the target environment.
+3. **Investigate detached workers before restarting.** The updated scripts halt when a worker cannot be safely identified. Use the [Windows recovery notes](WINDOWS-RECOVERY.md).
 
 ## Dependency review
 

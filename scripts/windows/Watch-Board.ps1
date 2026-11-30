@@ -2,6 +2,7 @@
 param([switch]$LibraryOnly)
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'Board-Processes.ps1')
 $serviceName = 'Jaami Masjid Display Service'
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $watchLog = Join-Path $projectRoot '.board-runtime\watchdog.log'
@@ -20,66 +21,6 @@ function Test-BoardResponse {
     $state = $response.Content | ConvertFrom-Json
     return $null -ne $state.settings -and $state.PSObject.Properties.Name -contains 'contentItems'
   } catch { return $false }
-}
-
-function Get-BoardListeners {
-  # Query all listeners so a system query failure cannot be confused with an empty port.
-  Get-NetTCPConnection -State Listen -ErrorAction Stop | Where-Object { $_.LocalPort -eq 3000 }
-}
-
-function Test-BoardRunnerCommandLine($Process, [string]$Root) {
-  if (-not $Process -or $Process.Name -ne 'powershell.exe') { return $false }
-  $expectedExePath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-  if (-not [string]::Equals($Process.ExecutablePath, $expectedExePath, [StringComparison]::OrdinalIgnoreCase)) { return $false }
-  $exe = [regex]::Escape($expectedExePath)
-  $expected = [regex]::Escape((Join-Path $Root 'scripts\windows\Run-Board.ps1'))
-  $pattern = '(?i)^"?' + $exe + '"?\s+-NoProfile\s+(?:-NonInteractive\s+)?-ExecutionPolicy\s+Bypass\s+-File\s+(?:"' + $expected + '"|' + $expected + ')\s*$'
-  return $Process.CommandLine -match $pattern
-}
-
-function Get-BoardRunnerCandidates([string]$Root) {
-  Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction Stop |
-    Where-Object { Test-BoardRunnerCommandLine -Process $_ -Root $Root }
-}
-
-function Get-ManagedBoardRunner([string]$Root) {
-  $pidFile = Join-Path $Root '.board-runtime\board.pid.json'
-  if (-not (Test-Path -LiteralPath $pidFile)) { return $null }
-  try {
-    $record = Get-Content -LiteralPath $pidFile -Raw | ConvertFrom-Json
-    $id = [int]$record.pid
-    if ($id -le 0) { return $null }
-    $process = Get-CimInstance Win32_Process -Filter "ProcessId=$id" -ErrorAction Stop
-    if (-not (Test-BoardRunnerCommandLine -Process $process -Root $Root)) { return $null }
-    $started = [DateTimeOffset]::Parse([string]$record.startedAt)
-    $created = [DateTimeOffset]$process.CreationDate
-    if ([math]::Abs(($started - $created).TotalSeconds) -gt 60) { return $null }
-    return $process
-  } catch { return $null }
-}
-
-function Test-BoardProcessTree([int]$ProcessId, $Runner) {
-  $seen = [Collections.Generic.HashSet[int]]::new()
-  $childCreated = $null
-  for ($depth = 0; $depth -lt 64 -and $ProcessId -gt 0; $depth++) {
-    if (-not $seen.Add($ProcessId)) { return $false }
-    $node = Get-CimInstance Win32_Process -Filter "ProcessId=$ProcessId" -ErrorAction Stop
-    if (-not $node -or -not $node.CreationDate) { return $false }
-    $created = [DateTime]$node.CreationDate
-    if ($childCreated -and $created -gt $childCreated) { return $false }
-    if ($node.ProcessId -eq $Runner.ProcessId) { return $created -eq [DateTime]$Runner.CreationDate }
-    $childCreated = $created
-    $ProcessId = [int]$node.ParentProcessId
-  }
-  return $false
-}
-
-function Test-BoardListenersOwnedByRunner($Listeners, $Runner) {
-  if (-not $Runner) { return $false }
-  foreach ($listener in $Listeners) {
-    if (-not (Test-BoardProcessTree -ProcessId ([int]$listener.OwningProcess) -Runner $Runner)) { return $false }
-  }
-  return $true
 }
 
 function Stop-ManagedBoardRunner($Process) {
@@ -118,7 +59,7 @@ function Invoke-BoardRecovery([string]$Root) {
   if ($info.LastRunTime -gt (Get-Date).AddMinutes(-2)) { return $false }
   $runner = Get-ManagedBoardRunner -Root $Root
   if ($task.State -eq 'Running' -and -not $runner) { Write-WatchdogLog 'Running task has no verified runner; recovery skipped.'; return $false }
-  if (-not $runner -and @(Get-BoardRunnerCandidates -Root $Root).Count) { Write-WatchdogLog 'An unverified board runner exists; recovery skipped.'; return $false }
+  if (-not (Test-InstalledBoardProcessesOwnedByRunner -Root $Root -Runner $runner)) { Write-WatchdogLog 'An unverified board runner or worker exists; recovery skipped.'; return $false }
   $listeners = @(Get-BoardListeners)
   if ($listeners.Count -and -not (Test-BoardListenersOwnedByRunner -Listeners $listeners -Runner $runner)) { Write-WatchdogLog 'Port 3000 has an unknown listener; recovery left it untouched.'; return $false }
   if (Test-BoardResponse) { return $false }
@@ -135,11 +76,12 @@ function Invoke-BoardRecovery([string]$Root) {
       Write-WatchdogLog 'A new board runner started during recovery; it was left untouched.'
       return $false
     }
+    if (@(Get-InstalledBoardProcesses -Root $Root).Count) { Write-WatchdogLog 'A board process remains after shutdown; recovery skipped.'; return $false }
     Stop-ScheduledTask -TaskName $serviceName -ErrorAction Stop
   }
-  if (@(Get-BoardListeners).Count) { Write-WatchdogLog 'Port 3000 is still occupied; board was not restarted.'; return $false }
   $currentTask = Get-ScheduledTask -TaskName $serviceName -ErrorAction Stop
   if ($currentTask.State -ne 'Ready' -or -not (Test-BoardTaskDefinition -Task $currentTask -Root $Root)) { Write-WatchdogLog 'Board task is not ready for restart; recovery skipped.'; return $false }
+  try { Assert-BoardStopped -Root $Root } catch { Write-WatchdogLog "Board was not restarted: $_"; return $false }
   Start-ScheduledTask -TaskName $serviceName -ErrorAction Stop
   Write-WatchdogLog 'Requested a board restart after repeated failures.'
   return $true

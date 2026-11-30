@@ -2,12 +2,14 @@
 param(
   [string]$InstallPath = 'C:\JaamiMasjidBoard',
   [string]$SourcePath,
+  # Retained for compatibility. Upgrades require the existing prerequisites.
   [switch]$SkipPrerequisiteInstall
 )
 
 $ErrorActionPreference = 'Stop'
 $serviceTaskName = 'Jaami Masjid Display Service'
 $watchdogTaskName = 'Jaami Masjid Display Watchdog'
+$firewallRuleName = 'Jaami Masjid Display Board (TCP 3000)'
 
 function Test-Administrator {
   $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -24,6 +26,52 @@ function Assert-RollbackDirectoryContent([string]$Root, [string]$Directory, [str
     if ($file) { return }
   }
   throw "Rollback requires a nonempty $($Extensions -join ' or ') file in $path. Upgrade stopped before service shutdown."
+}
+
+function Copy-UpgradeTree([string]$From, [string]$To, [string[]]$Options) {
+  & robocopy.exe $From $To /E /XJ /COPY:DAT /DCOPY:DAT /R:1 /W:1 /NFL /NDL /NJH /NJS /NP @Options | Out-Null
+  if ($LASTEXITCODE -ge 8) { throw "Copy from $From failed (robocopy exit $LASTEXITCODE)." }
+}
+
+function Invoke-UpgradeInstaller([string]$Root, [string]$Phase) {
+  $powerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+  $installer = Join-Path $Root 'scripts\windows\Install-Board.ps1'
+  & $powerShell -NoProfile -ExecutionPolicy Bypass -File $installer $Phase -SkipPrerequisiteInstall
+  if ($LASTEXITCODE -ne 0) { throw "The installer failed during $Phase (exit $LASTEXITCODE)." }
+}
+
+function Restore-UpgradeTask([string]$Name, [string]$Definition) {
+  if ($Definition) {
+    Register-ScheduledTask -TaskName $Name -Xml $Definition -Force | Out-Null
+  } elseif (Get-ScheduledTask -TaskName $Name -ErrorAction SilentlyContinue) {
+    Unregister-ScheduledTask -TaskName $Name -Confirm:$false
+  }
+}
+
+function Assert-StagedBoardData([string]$From, [string]$To) {
+  foreach ($folder in @('.board-data', 'uploads', 'media')) {
+    $original = Join-Path $From $folder
+    if (-not (Test-Path -LiteralPath $original -PathType Container)) { continue }
+    foreach ($file in Get-ChildItem -LiteralPath $original -File -Force -Recurse) {
+      $relative = $file.FullName.Substring($From.Length + 1)
+      $copy = Join-Path $To $relative
+      if (-not (Test-Path -LiteralPath $copy -PathType Leaf) -or
+          (Get-FileHash -LiteralPath $copy).Hash -ne (Get-FileHash -LiteralPath $file.FullName).Hash) {
+        throw "The staged copy of $relative did not match the original. The upgrade has not switched versions."
+      }
+    }
+  }
+}
+
+function Wait-ForRestoredBoard {
+  $deadline = (Get-Date).AddSeconds(90)
+  do {
+    try {
+      if ((Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:3000/api/state' -TimeoutSec 10).StatusCode -eq 200) { return }
+    } catch { }
+    Start-Sleep -Seconds 2
+  } until ((Get-Date) -ge $deadline)
+  throw 'The previous files were restored, but the board did not answer. Check its task and logs.'
 }
 
 if (-not (Test-Administrator)) {
@@ -74,70 +122,135 @@ foreach ($required in @('.env', 'package-lock.json', 'dist\server\index.js')) {
 Assert-RollbackDirectoryContent $install 'dist\client' @('.js', '.mjs')
 # Miniflare can leave a metadata database even if the actual D1 data is missing.
 Assert-RollbackDirectoryContent $install '.board-data\v3\d1' @('.sqlite') -ExcludedNames @('metadata.sqlite')
-$envHash = (Get-FileHash -LiteralPath (Join-Path $install '.env') -Algorithm SHA256).Hash
-Write-Host "Upgrading the board at $install" -ForegroundColor Cyan
-$backup = $null
-$filesChanged = $false
-$previousTask = Get-ScheduledTask -TaskName $serviceTaskName -ErrorAction SilentlyContinue
-$previousWatchdog = Get-ScheduledTask -TaskName $watchdogTaskName -ErrorAction SilentlyContinue
-$watchdogWasRunning = $previousWatchdog -and $previousWatchdog.State -eq 'Running'
-$wasRunning = ($previousTask -and $previousTask.State -eq 'Running') -or [bool](Get-NetTCPConnection -LocalPort 3000 -State Listen -ErrorAction SilentlyContinue)
+$lock = [Threading.Mutex]::new($false, 'Global\JaamiMasjidBoardUpgrade')
+$locked = $false
+$locationPushed = $false
 try {
-  Write-Host 'Stopping the display service...' -ForegroundColor Cyan
-  Stop-ScheduledTask -TaskName $watchdogTaskName -ErrorAction SilentlyContinue
-  # Stop the verified runner and its descendants while the runner still exists.
-  # Stopping the task first can orphan its database-holding child processes.
-  & (Join-Path $SourcePath 'scripts\windows\Stop-UpgradeRunner.ps1') -InstallPath $install -RequireRunner:$wasRunning
-  Stop-ScheduledTask -TaskName $serviceTaskName -ErrorAction SilentlyContinue
-  & (Join-Path $install 'scripts\windows\Stop-Board.ps1')
-  if (Get-NetTCPConnection -LocalPort 3000 -State Listen -ErrorAction SilentlyContinue) {
-    throw 'Port 3000 is still in use. Upgrade stopped before copying or modifying data.'
-  }
-  Write-Host 'Creating and verifying the rollback backup...' -ForegroundColor Cyan
-  $backup = & (Join-Path $SourcePath 'scripts\windows\Backup-Board.ps1') -InstallPath $install -NoRestart
-  if (-not $backup -or -not (Test-Path -LiteralPath $backup)) { throw 'No verified backup was returned. Upgrade stopped.' }
+  try { $locked = $lock.WaitOne(0) } catch [Threading.AbandonedMutexException] { $locked = $true }
+  if (-not $locked) { throw 'Another board upgrade is already running.' }
+  $transaction = Join-Path (Split-Path $install -Parent) ('JaamiMasjidBoard-upgrade-' + [Guid]::NewGuid().ToString('N'))
+  # Create outside the live root and protect it before copying code or data.
+  [IO.Directory]::CreateDirectory($transaction, (New-BoardDirectoryAcl)) | Out-Null
+  $stage = Join-Path $transaction 'candidate'
+  $previous = Join-Path $transaction 'previous'
+  $stopBoard = Join-Path $SourcePath 'scripts\windows\Stop-Board.ps1'
+  . (Join-Path $SourcePath 'scripts\windows\Board-Processes.ps1')
+  $envHash = (Get-FileHash -LiteralPath (Join-Path $install '.env') -Algorithm SHA256).Hash
 
-  Write-Host 'Copying the new application files...' -ForegroundColor Cyan
+  Write-Host 'Preparing the new version while the current board stays online.' -ForegroundColor Cyan
   $excludedDirectories = @(
     'node_modules', '.next', '.vinext', '.wrangler', '.board-data',
     '.board-runtime', 'dist', 'tmp', 'work', 'output', 'outputs', 'sites', 'backups', '.git', 'uploads', 'media'
   )
   $excludedFiles = @('.env', '.env.*', '.dev.vars*', '*.tsbuildinfo', '*.zip')
-  $robocopyArguments = @(
-    $SourcePath, $install, '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/R:1', '/W:1', '/XD'
-  ) + @($excludedDirectories | ForEach-Object { Join-Path $SourcePath $_ }) + @('/XF') + $excludedFiles
-  $filesChanged = $true
-  & robocopy.exe @robocopyArguments | Out-Null
-  if ($LASTEXITCODE -ge 8) { throw "Copying the update failed (robocopy exit code $LASTEXITCODE)." }
-  if ((Get-FileHash -LiteralPath (Join-Path $install '.env') -Algorithm SHA256).Hash -ne $envHash) {
-    throw 'Existing .env changed unexpectedly. The upgrade was stopped.'
+  Copy-UpgradeTree $SourcePath $stage (@('/XD') + @($excludedDirectories | ForEach-Object { Join-Path $SourcePath $_ }) + @('/XF') + $excludedFiles)
+  Invoke-UpgradeInstaller $stage '-PrepareOnly'
+  foreach ($dataName in @('.env', '.board-data', 'uploads', 'media', 'backups', '.board-runtime')) {
+    if (Test-Path -LiteralPath (Join-Path $stage $dataName)) { throw "Unexpected $dataName in the staged build. Live upgrade has not started." }
   }
-  Write-Host 'Installing dependencies, building and restarting the service...' -ForegroundColor Cyan
-  # Run in a child process so installer exit codes cannot terminate the upgrade's error handling.
-  $powerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-  $installerArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $install 'scripts\windows\Install-Board.ps1'))
-  if ($SkipPrerequisiteInstall) { $installerArgs += '-SkipPrerequisiteInstall' }
-  & $powerShell @installerArgs
-  if ($LASTEXITCODE -ne 0) { throw 'The installer failed.' }
-  if ((Get-FileHash -LiteralPath (Join-Path $install '.env') -Algorithm SHA256).Hash -ne $envHash) { throw 'Existing .env changed unexpectedly.' }
-} catch {
-  if ($filesChanged) {
-    Stop-ScheduledTask -TaskName $serviceTaskName -ErrorAction SilentlyContinue
-    try { & (Join-Path $install 'scripts\windows\Stop-Board.ps1') } catch { Write-Warning "Could not stop the failed board process: $_" }
-    Write-Host "Upgrade failed. Keep the installation and this rollback backup: $backup" -ForegroundColor Red
-    Write-Host 'Use the restore steps in UPDATE-EXISTING-WINDOWS-SERVER.txt. Do not rerun a fresh install or delete the data.' -ForegroundColor Yellow
-  } else {
-    # No app/data changes occurred; return the previous service to operation.
-    if ($wasRunning) {
-      if ($previousTask) { Start-ScheduledTask -TaskName $serviceTaskName -ErrorAction SilentlyContinue }
-      else { & (Join-Path $install 'scripts\windows\Start-Board.ps1') }
+  Get-BoardInstallationItems -Path $stage | Out-Null
+
+  $previousTask = Get-ScheduledTask -TaskName $serviceTaskName -ErrorAction SilentlyContinue
+  $previousWatchdog = Get-ScheduledTask -TaskName $watchdogTaskName -ErrorAction SilentlyContinue
+  foreach ($task in @($previousTask, $previousWatchdog)) {
+    if ($task -and $task.Principal.LogonType -ne 'ServiceAccount') {
+      throw "The task $($task.TaskName) needs manual rollback preparation. Upgrade has not stopped the service."
     }
-    if ($watchdogWasRunning) { Start-ScheduledTask -TaskName $watchdogTaskName -ErrorAction SilentlyContinue }
   }
-  throw
+  $serviceXml = if ($previousTask) { Export-ScheduledTask -TaskName $serviceTaskName }
+  $watchdogXml = if ($previousWatchdog) { Export-ScheduledTask -TaskName $watchdogTaskName }
+  if (($previousTask -and -not $serviceXml) -or ($previousWatchdog -and -not $watchdogXml)) {
+    throw 'Could not save the previous Windows task definitions.'
+  }
+  if ($serviceXml) { Set-Content -LiteralPath (Join-Path $transaction 'previous-service.xml') -Value $serviceXml -Encoding Unicode }
+  if ($watchdogXml) { Set-Content -LiteralPath (Join-Path $transaction 'previous-watchdog.xml') -Value $watchdogXml -Encoding Unicode }
+  $hadFirewall = [bool](Get-NetFirewallRule -DisplayName $firewallRuleName -ErrorAction SilentlyContinue)
+  $watchdogWasRunning = $previousWatchdog -and $previousWatchdog.State -eq 'Running'
+  $wasRunning = ($previousTask -and $previousTask.State -eq 'Running') -or [bool](Get-NetTCPConnection -LocalPort 3000 -State Listen -ErrorAction SilentlyContinue)
+  $serviceDisabled = $false
+  $shutdownComplete = $false
+  $oldMoved = $false
+  $newMoved = $false
+
+  try {
+    Write-Host 'Stopping the display service and creating a verified backup...' -ForegroundColor Cyan
+    if ($watchdogWasRunning) { Stop-ScheduledTask -TaskName $watchdogTaskName }
+    if ($previousTask -and $previousTask.State -ne 'Disabled') {
+      Disable-ScheduledTask -TaskName $serviceTaskName | Out-Null
+      $serviceDisabled = $true
+    }
+    & $stopBoard -InstallPath $install
+    Assert-BoardStopped -Root $install
+    $shutdownComplete = $true
+    $backup = & (Join-Path $SourcePath 'scripts\windows\Backup-Board.ps1') -InstallPath $install -NoRestart
+    if (-not $backup -or -not (Test-Path -LiteralPath $backup)) { throw 'No verified rollback backup was returned.' }
+
+    # Retain all existing files that the new version does not replace, including
+    # private data, backups, hidden uploads and legacy paths.
+    $oldBuild = @('node_modules', 'dist', '.wrangler', '.git')
+    Copy-UpgradeTree $install $stage (@('/XC', '/XN', '/XO', '/XD') + @($oldBuild | ForEach-Object { Join-Path $install $_ }))
+    if ((Get-FileHash -LiteralPath (Join-Path $stage '.env') -Algorithm SHA256).Hash -ne $envHash) {
+      throw 'The staged credentials do not match the original.'
+    }
+    Assert-StagedBoardData $install $stage
+
+    Write-Host "Recovery folder: $transaction"
+    Write-Host "Verified backup: $backup"
+    Push-Location -LiteralPath $transaction
+    $locationPushed = $true
+    Move-Item -LiteralPath $install -Destination $previous
+    $oldMoved = $true
+    Move-Item -LiteralPath $stage -Destination $install
+    $newMoved = $true
+    Write-Host 'Activating the prepared build and migrating a copy of the board data...' -ForegroundColor Cyan
+    Invoke-UpgradeInstaller $install '-UsePreparedBuild'
+    if ((Get-FileHash -LiteralPath (Join-Path $install '.env') -Algorithm SHA256).Hash -ne $envHash) {
+      throw 'Existing .env changed unexpectedly.'
+    }
+  } catch {
+    $failure = $_
+    try {
+      if ($newMoved) {
+        $failedTask = Get-ScheduledTask -TaskName $serviceTaskName -ErrorAction SilentlyContinue
+        if ($failedTask) { Disable-ScheduledTask -TaskName $serviceTaskName | Out-Null }
+        & $stopBoard -InstallPath $install
+        Assert-BoardStopped -Root $install
+        Move-Item -LiteralPath $install -Destination $stage
+      }
+      if ($oldMoved) {
+        Move-Item -LiteralPath $previous -Destination $install
+        Restore-UpgradeTask $serviceTaskName $serviceXml
+        Restore-UpgradeTask $watchdogTaskName $watchdogXml
+        if (-not $hadFirewall) {
+          $newFirewall = Get-NetFirewallRule -DisplayName $firewallRuleName -ErrorAction SilentlyContinue
+          if ($newFirewall) { $newFirewall | Remove-NetFirewallRule }
+        }
+        Write-Host 'The previous installation and its Windows task definitions were restored.' -ForegroundColor Yellow
+      } elseif ($serviceDisabled) {
+        Enable-ScheduledTask -TaskName $serviceTaskName | Out-Null
+      }
+      if ($shutdownComplete -and $wasRunning) {
+        Assert-BoardStopped -Root $install
+        if ($previousTask) { Start-ScheduledTask -TaskName $serviceTaskName }
+        else { & (Join-Path $install 'scripts\windows\Start-Board.ps1') }
+        if ($oldMoved) { Wait-ForRestoredBoard }
+      } elseif (-not $shutdownComplete -and $wasRunning) {
+        Write-Warning 'Automatic restart was skipped because shutdown could not be verified. Inspect the board processes before restarting.'
+      }
+      if ($watchdogWasRunning -and $shutdownComplete) { Start-ScheduledTask -TaskName $watchdogTaskName }
+      if ($newMoved) { Write-Host "Failed candidate and its data retained at: $stage" }
+    } catch {
+      Write-Warning "Automatic rollback could not finish: $($_.Exception.Message). Keep $transaction and the backup. See the Windows recovery guide."
+    }
+    throw $failure
+  }
+
+  Write-Host 'Upgrade complete.' -ForegroundColor Green
+  Write-Host 'Existing credentials, database, uploads and content were preserved.'
+  Write-Host "Rollback backup: $(Join-Path (Join-Path $install 'backups') (Split-Path $backup -Leaf))"
+  Write-Host "Previous installation retained at: $previous"
+} finally {
+  if ($locationPushed) { Pop-Location }
+  if ($locked) { $lock.ReleaseMutex() }
+  $lock.Dispose()
 }
-Write-Host ''
-Write-Host 'Upgrade complete.' -ForegroundColor Green
-Write-Host 'Existing credentials, database, uploads and content were preserved.'
-Write-Host "Rollback backup: $backup"
-Write-Host 'Sign in again: legacy sessions were invalidated by the security update.'

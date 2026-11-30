@@ -6,7 +6,7 @@ New-Item -ItemType Directory -Path $fixtureRoot | Out-Null
 # Simulate service operations; never touch the real Windows task or firewall.
 function Get-ScheduledTask {
   param($TaskName, $ErrorAction)
-  if ($global:jaamiUpgradeScenario -in @('precopy-backup-failure', 'unsafe-orphan')) { return [pscustomobject]@{ TaskName=$TaskName; State='Running' } }
+  if ($global:jaamiUpgradeScenario -in @('precopy-backup-failure', 'unsafe-orphan', 'build-failure', 'installer-failure')) { return [pscustomobject]@{ TaskName=$TaskName; State='Running'; Principal=[pscustomobject]@{ LogonType='ServiceAccount' } } }
   return $null
 }
 function Stop-ScheduledTask {
@@ -18,6 +18,12 @@ function Stop-ScheduledTask {
   }
 }
 function Start-ScheduledTask { param($TaskName, $ErrorAction) if ($null -ne $global:jaamiUpgradeStarts) { $global:jaamiUpgradeStarts.Add($TaskName) } }
+function Disable-ScheduledTask { param($TaskName) }
+function Enable-ScheduledTask { param($TaskName) }
+function Export-ScheduledTask { param($TaskName) return "<Task>$TaskName</Task>" }
+function Register-ScheduledTask { param($TaskName, $Xml, [switch]$Force) $global:jaamiRestoredTasks.Add($TaskName) }
+function Get-NetFirewallRule { param($DisplayName, $ErrorAction) return $null }
+function Invoke-WebRequest { param([switch]$UseBasicParsing, $Uri, $TimeoutSec) return [pscustomobject]@{ StatusCode=200 } }
 function Get-NetTCPConnection { param($LocalPort, $State, $ErrorAction) return $null }
 function Assert-Equal($actual, $expected, [string]$message) { if ($actual -ne $expected) { throw $message } }
 
@@ -35,10 +41,11 @@ try {
     'missing-database' = $databaseEntry
     'empty-database' = $databaseEntry
   }
-  foreach ($scenario in (@($rollbackCases.Keys) + @('success', 'installer-failure', 'precopy-backup-failure', 'managed-stop-order', 'unsafe-orphan'))) {
+  foreach ($scenario in (@($rollbackCases.Keys) + @('success', 'build-failure', 'installer-failure', 'precopy-backup-failure', 'managed-stop-order', 'unsafe-orphan'))) {
     $global:jaamiUpgradeScenario = $scenario
     $global:jaamiUpgradeStarts = [Collections.Generic.List[string]]::new()
     $global:jaamiUpgradeStops = [Collections.Generic.List[string]]::new()
+    $global:jaamiRestoredTasks = [Collections.Generic.List[string]]::new()
     $global:jaamiTreeStopped = $false
     $global:jaamiServiceStopped = $false
     $scenarioRoot = Join-Path $fixtureRoot $scenario
@@ -71,12 +78,37 @@ try {
     [IO.File]::WriteAllText((Join-Path $source 'app-marker.txt'), 'updated app')
     New-Item -ItemType Directory -Path (Join-Path $source 'app\api\media') -Force | Out-Null
     [IO.File]::WriteAllText((Join-Path $source 'app\api\media\route.ts'), 'application media route')
-    $installer = if ($scenario -eq 'installer-failure') { 'exit 12' } else { 'exit 0' }
+    $installer = @'
+param([switch]$PrepareOnly, [switch]$UsePreparedBuild, [switch]$SkipPrerequisiteInstall)
+$ErrorActionPreference = 'Stop'
+$project = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+if ($PrepareOnly) {
+  if (Test-Path (Join-Path $project 'fail-build')) { exit 12 }
+  New-Item -ItemType Directory (Join-Path $project 'dist'), (Join-Path $project 'node_modules') | Out-Null
+  Set-Content -LiteralPath (Join-Path $project 'dist\prepared') -Value 'Prepared in the staging directory'
+  exit 0
+}
+if (-not $UsePreparedBuild -or -not (Test-Path (Join-Path $project 'dist\prepared'))) { exit 27 }
+if (Test-Path (Join-Path $project 'fail-activation')) {
+  Set-Content -LiteralPath (Join-Path $project '.board-data\migration-marker') -Value 'Failed candidate data'
+  exit 12
+}
+exit 0
+'@
     [IO.File]::WriteAllText((Join-Path $source 'scripts\windows\Install-Board.ps1'), $installer)
+    if ($scenario -eq 'build-failure') { New-Item -ItemType File (Join-Path $source 'fail-build') | Out-Null }
+    if ($scenario -eq 'installer-failure') { New-Item -ItemType File (Join-Path $source 'fail-activation') | Out-Null }
     # ACL policy is tested separately; this fixture exercises preservation in TEMP.
-    [IO.File]::WriteAllText((Join-Path $source 'scripts\windows\Protect-BoardInstallation.ps1'), 'function Assert-BoardInstallPath { param($Path) }')
+    [IO.File]::WriteAllText((Join-Path $source 'scripts\windows\Protect-BoardInstallation.ps1'), 'function Assert-BoardInstallPath { param($Path) }; function New-BoardDirectoryAcl { Get-Acl -LiteralPath $install }; function Get-BoardInstallationItems { param($Path) }')
     [IO.File]::WriteAllText((Join-Path $source 'scripts\windows\Stop-UpgradeRunner.ps1'), 'param($InstallPath) $global:jaamiTreeStopped = $true')
-    if ($scenario -eq 'unsafe-orphan') { [IO.File]::WriteAllText((Join-Path $source 'scripts\windows\Stop-UpgradeRunner.ps1'), 'param($InstallPath) throw "Synthetic unexpected board process"') }
+    $stopFixture = @'
+param($InstallPath)
+if ($global:jaamiUpgradeScenario -eq 'unsafe-orphan') { throw 'Synthetic unexpected board process' }
+$global:jaamiTreeStopped = $true
+Stop-ScheduledTask -TaskName 'Jaami Masjid Display Service'
+'@
+    [IO.File]::WriteAllText((Join-Path $source 'scripts\windows\Stop-Board.ps1'), $stopFixture)
+    [IO.File]::WriteAllText((Join-Path $source 'scripts\windows\Board-Processes.ps1'), 'function Assert-BoardStopped { param($Root) }; function Get-BoardListeners {}')
     Copy-Item -LiteralPath (Join-Path $root 'scripts\windows\Backup-Board.ps1'), (Join-Path $root 'scripts\windows\Board-Archive.ps1') -Destination (Join-Path $source 'scripts\windows')
     if ($scenario -eq 'precopy-backup-failure') { [IO.File]::WriteAllText((Join-Path $source 'scripts\windows\Backup-Board.ps1'), 'throw "Synthetic backup failure"') }
 
@@ -95,9 +127,12 @@ try {
       else { Remove-Item -LiteralPath $invalidFile }
     }
     $failed = $false
-    try { & $scriptPath -InstallPath $install -SourcePath $source } catch { $failed = $true }
+    try { & $scriptPath -InstallPath $install -SourcePath $source } catch {
+      if ($scenario -in @('success', 'managed-stop-order')) { throw }
+      $failed = $true
+    }
     Assert-Equal $failed ($scenario -notin @('success', 'managed-stop-order')) "$scenario returned the wrong success/failure result."
-    if ($rollbackCases.Contains($scenario)) {
+    if ($rollbackCases.Contains($scenario) -or $scenario -eq 'build-failure') {
       Assert-Equal $global:jaamiUpgradeStops.Count 0 "$scenario stopped a scheduled task."
       Assert-Equal $global:jaamiTreeStopped $false "$scenario stopped the runner."
       Assert-Equal $global:jaamiUpgradeStarts.Count 0 "$scenario restarted a scheduled task."
@@ -122,8 +157,17 @@ try {
       continue
     }
     Assert-Equal ([IO.File]::ReadAllText((Join-Path $install '.env'))) 'ADMIN_PASSWORD=existing-test-password' "$scenario replaced credentials."
-    Assert-Equal ([IO.File]::ReadAllText((Join-Path $install 'app-marker.txt'))) 'updated app' 'Application update was not copied.'
-    Assert-Equal ([IO.File]::ReadAllText((Join-Path $install 'app\api\media\route.ts'))) 'application media route' 'Root upload exclusions must not omit application media routes.'
+    if ($scenario -eq 'installer-failure') {
+      Assert-Equal ([IO.File]::ReadAllText((Join-Path $install 'app-marker.txt'))) 'previous app' 'Rollback did not restore the previous app.'
+      Assert-Equal (Test-Path -LiteralPath (Join-Path $install '.board-data\migration-marker')) $false 'Rollback included failed candidate data.'
+      Assert-Equal $global:jaamiRestoredTasks.Count 2 'Rollback did not restore both task definitions.'
+      Assert-Equal ($global:jaamiUpgradeStarts -join '|') 'Jaami Masjid Display Service|Jaami Masjid Display Watchdog' 'Rollback did not restart the previously running tasks.'
+      $retained = @(Get-ChildItem -LiteralPath $scenarioRoot -Filter 'JaamiMasjidBoard-upgrade-*' -Directory)
+      Assert-Equal (Test-Path -LiteralPath (Join-Path $retained[0].FullName 'candidate\.board-data\migration-marker')) $true 'Failed candidate data was not retained separately.'
+    } else {
+      Assert-Equal ([IO.File]::ReadAllText((Join-Path $install 'app-marker.txt'))) 'updated app' 'Application update was not copied.'
+      Assert-Equal ([IO.File]::ReadAllText((Join-Path $install 'app\api\media\route.ts'))) 'application media route' 'Root upload exclusions must not omit application media routes.'
+    }
     $backup = @(Get-ChildItem -LiteralPath (Join-Path $install 'backups') -Filter '*.zip')
     Assert-Equal $backup.Count 1 'Expected exactly one rollback backup.'
     Add-Type -AssemblyName System.IO.Compression.FileSystem

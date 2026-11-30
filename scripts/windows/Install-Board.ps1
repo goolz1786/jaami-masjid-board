@@ -1,5 +1,9 @@
 [CmdletBinding()]
-param([switch]$SkipPrerequisiteInstall)
+param(
+  [switch]$SkipPrerequisiteInstall,
+  [switch]$PrepareOnly,
+  [switch]$UsePreparedBuild
+)
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -21,6 +25,8 @@ if (-not (Test-Administrator)) {
     '-File', "`"$PSCommandPath`""
   )
   if ($SkipPrerequisiteInstall) { $arguments += '-SkipPrerequisiteInstall' }
+  if ($PrepareOnly) { $arguments += '-PrepareOnly' }
+  if ($UsePreparedBuild) { $arguments += '-UsePreparedBuild' }
   $elevated = Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $arguments -Wait -PassThru
   exit $elevated.ExitCode
 }
@@ -85,24 +91,49 @@ function Wait-ForBoard([int]$Seconds = 120) {
   return $false
 }
 
+function Build-Board {
+  Write-Host 'Installing application dependencies...' -ForegroundColor Cyan
+  & npm.cmd ci --include=dev
+  if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed.' }
+  if (-not (Test-WorkerdRuntime)) {
+    throw 'The Cloudflare Windows runtime could not start. Check Microsoft Visual C++ 2015-2022 Redistributable (x64).'
+  }
+  Write-Host "Building with Node $(& node.exe --version) and npm $(& npm.cmd --version)..."
+  & npm.cmd run build
+  if ($LASTEXITCODE -ne 0) {
+    throw ('The production build failed (npm exit {0}, 0x{0:X8}). Keep the build output above for diagnosis.' -f $LASTEXITCODE)
+  }
+}
+
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 Set-Location $projectRoot
 . (Join-Path $PSScriptRoot 'Protect-BoardInstallation.ps1')
-Assert-BoardInstallPath -Path $projectRoot
-Stop-ScheduledTask -TaskName $watchdogTaskName -ErrorAction SilentlyContinue
-Stop-ScheduledTask -TaskName $serviceTaskName -ErrorAction SilentlyContinue
-Protect-BoardInstallation -Path $projectRoot
-Write-Host "Installing Jaami Masjid Display Board from $projectRoot" -ForegroundColor Cyan
+if ($PrepareOnly -and $UsePreparedBuild) { throw 'Select only one installation phase.' }
+if (-not $PrepareOnly) { Assert-BoardInstallPath -Path $projectRoot }
 
 Update-ProcessPath
 if (-not (Test-CompatibleNode)) {
-  if ($SkipPrerequisiteInstall) { throw 'Node.js 22.13 or newer is required.' }
+  if ($SkipPrerequisiteInstall -or $UsePreparedBuild) { throw 'Node.js 22.13 or newer is required.' }
   Install-WingetPackage 'OpenJS.NodeJS.LTS' 'Node.js LTS'
 }
 if (-not (Test-CompatibleNode)) { throw 'Node.js 22.13 or newer was not found after installation.' }
-if (-not $SkipPrerequisiteInstall) {
+if (-not $SkipPrerequisiteInstall -and -not $UsePreparedBuild) {
   Install-WingetPackage 'Microsoft.VCRedist.2015+.x64' 'Microsoft Visual C++ Runtime (x64)'
 }
+
+if ($PrepareOnly) {
+  Build-Board
+  return
+}
+if ($UsePreparedBuild) {
+  foreach ($file in @('dist\server\index.js', 'dist\server\wrangler.json', 'node_modules\wrangler\bin\wrangler.js')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $projectRoot $file) -PathType Leaf)) { throw "Prepared application missing $file." }
+  }
+  if (-not (Test-WorkerdRuntime)) { throw 'The prepared Windows runtime did not start.' }
+}
+& (Join-Path $PSScriptRoot 'Stop-Board.ps1')
+Protect-BoardInstallation -Path $projectRoot
+Write-Host "Installing Jaami Masjid Display Board from $projectRoot" -ForegroundColor Cyan
 
 $envPath = Join-Path $projectRoot '.env'
 if (Test-Path -LiteralPath $envPath) {
@@ -110,21 +141,7 @@ if (Test-Path -LiteralPath $envPath) {
 }
 & (Join-Path $PSScriptRoot 'Initialize-BoardConfig.ps1') -ProjectRoot $projectRoot
 
-Stop-ScheduledTask -TaskName $serviceTaskName -ErrorAction SilentlyContinue
-& (Join-Path $PSScriptRoot 'Stop-Board.ps1')
-
-Write-Host 'Installing application dependencies...' -ForegroundColor Cyan
-& npm.cmd ci
-if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed.' }
-if (-not (Test-WorkerdRuntime)) {
-  throw 'The Cloudflare Windows runtime could not start. Install or repair Microsoft Visual C++ 2015-2022 Redistributable (x64), restart Windows, and run this installer again.'
-}
-Write-Host "Building with Node $(& node.exe --version) and npm $(& npm.cmd --version)..."
-& npm.cmd run build
-if ($LASTEXITCODE -ne 0) {
-  $buildExit = $LASTEXITCODE
-  throw ('The production build failed (npm exit {0}, 0x{0:X8}). Keep the build output above for diagnosis.' -f $buildExit)
-}
+if (-not $UsePreparedBuild) { Build-Board }
 
 $migrationComplete = $false
 $previousCI = $env:CI
@@ -169,8 +186,9 @@ $watchTrigger = New-ScheduledTaskTrigger -AtStartup
 $watchPrincipal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
 Register-ScheduledTask -TaskName $watchdogTaskName -Action $watchAction -Trigger $watchTrigger -Settings $taskSettings -Principal $watchPrincipal -Description 'Checks and safely recovers the Jaami Masjid display service.' -Force | Out-Null
 
-Get-NetFirewallRule -DisplayName $firewallRuleName -ErrorAction SilentlyContinue | Remove-NetFirewallRule
-New-NetFirewallRule -DisplayName $firewallRuleName -Direction Inbound -Action Allow -Protocol TCP -LocalPort 3000 -RemoteAddress @('LocalSubnet', '100.64.0.0/10') -Profile Any -Description 'Allows display computers on the local network and Tailscale to reach the Jaami Masjid board.' | Out-Null
+if (-not (Get-NetFirewallRule -DisplayName $firewallRuleName -ErrorAction SilentlyContinue)) {
+  New-NetFirewallRule -DisplayName $firewallRuleName -Direction Inbound -Action Allow -Protocol TCP -LocalPort 3000 -RemoteAddress @('LocalSubnet', '100.64.0.0/10') -Profile Any -Description 'Allows display computers on the local network and Tailscale to reach the Jaami Masjid board.' | Out-Null
+}
 
 Start-ScheduledTask -TaskName $serviceTaskName
 if (-not (Wait-ForBoard)) {

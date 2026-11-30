@@ -1,4 +1,8 @@
-import { parseBoardDate } from './content-scheduling';
+import {
+  boardDateKey,
+  JOHANNESBURG_TIMEZONE,
+  parseBoardDate,
+} from './content-scheduling';
 import { safeTimeZone } from './timezone';
 
 const islamicMonths = [
@@ -27,6 +31,25 @@ function dateParts(
 
 function part(parts: Intl.DateTimeFormatPart[], type: string) {
   return parts.find((entry) => entry.type === type)?.value ?? '';
+}
+
+export function formatJanazahTimeInput(value: string): string {
+  // Locally entered times already use the format expected by the editor.
+  if (!/(?:Z|[+-]\d{2}:?\d{2})$/i.test(value)) return value;
+  const date = parseBoardDate(value);
+  if (!date) return '';
+  const clock = new Intl.DateTimeFormat('en-GB', {
+    timeZone: JOHANNESBURG_TIMEZONE,
+    hourCycle: 'h23',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  }).format(date);
+  const milliseconds = date.getUTCMilliseconds();
+  const fraction = milliseconds
+    ? `.${String(milliseconds).padStart(3, '0')}`
+    : '';
+  return `${boardDateKey(date, JOHANNESBURG_TIMEZONE)}T${clock}${fraction}`;
 }
 
 export function formatBoardDateTime(

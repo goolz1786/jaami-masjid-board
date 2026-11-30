@@ -12,6 +12,7 @@ try {
   [IO.File]::WriteAllText((Join-Path $fixture 'dist\server\index.js'), 'synthetic build marker')
   $runSource = [IO.File]::ReadAllText((Join-Path $root 'scripts\windows\Run-Board.ps1')).Replace('--port 3000', "--port $port")
   [IO.File]::WriteAllText((Join-Path $fixture 'scripts\windows\Run-Board.ps1'), $runSource)
+  Copy-Item -LiteralPath (Join-Path $root 'scripts\windows\Board-Processes.ps1'), (Join-Path $root 'scripts\windows\Stop-UpgradeRunner.ps1') -Destination (Join-Path $fixture 'scripts\windows')
   $startSource = [IO.File]::ReadAllText((Join-Path $root 'scripts\windows\Start-Board.ps1')).Replace('localhost:3000', "127.0.0.1:$port")
   $startSource = "function Get-ScheduledTask { param(`$TaskName, `$ErrorAction) return `$null }`r`n" + $startSource
   $startScript = Join-Path $fixture 'scripts\windows\Start-Board.ps1'
