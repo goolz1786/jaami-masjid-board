@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BellRing,
   BookOpen,
@@ -62,6 +62,7 @@ import {
 } from '@/lib/masjid-types';
 
 import { duplicateContentItem } from '@/lib/content-validation';
+import { createSingleFlight } from '@/lib/single-flight';
 
 type Section =
   | 'Dashboard'
@@ -203,6 +204,14 @@ export function AdminApp({ role = 'editor' }: { role?: 'admin' | 'editor' }) {
     id: number;
     label: string;
   } | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<{ entity: string; id: number } | null>(null);
+  const [deleteError, setDeleteError] = useState<{
+    entity: string;
+    id: number;
+    message: string;
+  } | null>(null);
+  const deleteFlight = useRef(createSingleFlight());
 
   const load = useCallback(async () => {
     const response = await fetch('/api/admin/data', { cache: 'no-store' });
@@ -323,19 +332,34 @@ export function AdminApp({ role = 'editor' }: { role?: 'admin' | 'editor' }) {
 
   async function confirmDelete() {
     if (!deleteTarget) return;
-    try {
-      await apiAction(
-        deleteTarget.entity,
-        'delete',
-        undefined,
-        deleteTarget.id,
-      );
-      setDeleteTarget(null);
-      await load();
-      setNotice('Deleted.');
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Delete failed.');
-    }
+    const target = deleteTarget;
+    await deleteFlight.current(async () => {
+      setDeleting(true);
+      setPendingDelete({ entity: target.entity, id: target.id });
+      setError('');
+      setDeleteError(null);
+      try {
+        await apiAction(target.entity, 'delete', undefined, target.id);
+        setDeleteTarget((current) =>
+          current?.entity === target.entity && current.id === target.id
+            ? null
+            : current,
+        );
+        try {
+          await load();
+          setNotice('Deleted.');
+        } catch {
+          setError('The item was deleted, but the list could not refresh. Reload the page.');
+        }
+      } catch {
+        const message = 'Could not confirm whether the item was deleted. Refresh the page before trying again.';
+        setDeleteError({ entity: target.entity, id: target.id, message });
+        setError(message);
+      } finally {
+        setDeleting(false);
+        setPendingDelete(null);
+      }
+    });
   }
 
   async function moveProgramme(programme: Programme, direction: -1 | 1) {
@@ -1264,17 +1288,42 @@ export function AdminApp({ role = 'editor' }: { role?: 'admin' | 'editor' }) {
           <AlertDialogHeader>
             <AlertDialogTitle>Delete {deleteTarget?.label}?</AlertDialogTitle>
             <AlertDialogDescription>
-              This removes the item from management and the display. This action
-              cannot be undone.
+              {deleteTarget?.entity === 'content'
+                ? 'Only this notice will be deleted. Other notices will not be deleted.'
+                : 'This removes the item from management and the display.'}{' '}
+              This action cannot be undone.
             </AlertDialogDescription>
+            {deleting && (
+              <p className="text-sm text-muted-foreground">
+                {pendingDelete?.entity === deleteTarget?.entity && pendingDelete?.id === deleteTarget?.id
+                  ? 'Deletion continues if you close this dialog.'
+                  : 'Another deletion is in progress. Wait for it to finish.'}
+              </p>
+            )}
+            {deleteError &&
+              deleteError.entity === deleteTarget?.entity &&
+              deleteError.id === deleteTarget.id && (
+                <p role="alert" className="text-sm text-red-700">
+                  {deleteError.message}
+                </p>
+              )}
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{deleting ? 'Close' : 'Cancel'}</AlertDialogCancel>
             <AlertDialogAction
               onClick={confirmDelete}
+              disabled={
+                deleting ||
+                (deleteError?.entity === deleteTarget?.entity &&
+                  deleteError?.id === deleteTarget?.id)
+              }
               className="bg-red-700 hover:bg-red-800"
             >
-              Delete
+              {deleting
+                ? pendingDelete?.entity === deleteTarget?.entity && pendingDelete?.id === deleteTarget?.id
+                  ? 'Deleting…'
+                  : 'Please wait…'
+                : 'Delete'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

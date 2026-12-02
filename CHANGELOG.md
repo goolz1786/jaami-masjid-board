@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-02 — Individual notice deletion
+
+- Keep one deletion confirmation in flight per admin session, show progress and errors in the confirmation, and require a separate confirmation for each subsequent notice.
+- Exercise deletion against an isolated SQLite database containing active, disabled and archived posters. The cause of the reported separate delete requests on the masjid PC remains unconfirmed.
+
 ## 2026-12-02 — Windows login configuration check
 
 - Check an existing installation's session secret before the Windows updater or installer stops its service. Missing, invalid, duplicate or uncheckable secrets stop the operation while preserving the existing configuration and board data.
