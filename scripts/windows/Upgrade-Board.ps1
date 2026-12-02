@@ -119,6 +119,13 @@ foreach ($required in @('.env', 'package-lock.json', 'dist\server\index.js')) {
     throw "Rollback requires a nonempty $path. Upgrade stopped before service shutdown."
   }
 }
+. (Join-Path $SourcePath 'scripts\windows\Test-BoardSessionSecret.ps1')
+$envPath = Join-Path $install '.env'
+$envHash = (Get-FileHash -LiteralPath $envPath -Algorithm SHA256).Hash
+Assert-BoardSessionSecret -ConfigPath (Join-Path $install '.env')
+if ((Get-FileHash -LiteralPath $envPath -Algorithm SHA256).Hash -ne $envHash) {
+  throw 'Existing configuration changed during validation. Upgrade stopped before service shutdown.'
+}
 Assert-RollbackDirectoryContent $install 'dist\client' @('.js', '.mjs')
 # Miniflare can leave a metadata database even if the actual D1 data is missing.
 Assert-RollbackDirectoryContent $install '.board-data\v3\d1' @('.sqlite') -ExcludedNames @('metadata.sqlite')
@@ -135,8 +142,6 @@ try {
   $previous = Join-Path $transaction 'previous'
   $stopBoard = Join-Path $SourcePath 'scripts\windows\Stop-Board.ps1'
   . (Join-Path $SourcePath 'scripts\windows\Board-Processes.ps1')
-  $envHash = (Get-FileHash -LiteralPath (Join-Path $install '.env') -Algorithm SHA256).Hash
-
   Write-Host 'Preparing the new version while the current board stays online.' -ForegroundColor Cyan
   $excludedDirectories = @(
     'node_modules', '.next', '.vinext', '.wrangler', '.board-data',
@@ -172,6 +177,13 @@ try {
   $oldMoved = $false
   $newMoved = $false
 
+  if ((Get-FileHash -LiteralPath $envPath -Algorithm SHA256).Hash -ne $envHash) {
+    throw 'Existing configuration changed during preparation. Upgrade stopped before service shutdown.'
+  }
+  Assert-BoardSessionSecret -ConfigPath $envPath
+  if ((Get-FileHash -LiteralPath $envPath -Algorithm SHA256).Hash -ne $envHash) {
+    throw 'Existing configuration changed during validation. Upgrade stopped before service shutdown.'
+  }
   try {
     Write-Host 'Stopping the display service and creating a verified backup...' -ForegroundColor Cyan
     if ($watchdogWasRunning) { Stop-ScheduledTask -TaskName $watchdogTaskName }
@@ -191,6 +203,10 @@ try {
     Copy-UpgradeTree $install $stage (@('/XC', '/XN', '/XO', '/XD') + @($oldBuild | ForEach-Object { Join-Path $install $_ }))
     if ((Get-FileHash -LiteralPath (Join-Path $stage '.env') -Algorithm SHA256).Hash -ne $envHash) {
       throw 'The staged credentials do not match the original.'
+    }
+    Assert-BoardSessionSecret -ConfigPath (Join-Path $stage '.env')
+    if ((Get-FileHash -LiteralPath (Join-Path $stage '.env') -Algorithm SHA256).Hash -ne $envHash) {
+      throw 'The staged credentials changed during validation.'
     }
     Assert-StagedBoardData $install $stage
 

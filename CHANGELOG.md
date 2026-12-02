@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-02 — Windows login configuration check
+
+- Check an existing installation's session secret before the Windows updater or installer stops its service. Missing, invalid, duplicate or uncheckable secrets stop the operation while preserving the existing configuration and board data.
+- The check deliberately does not rotate existing secrets, because legacy password hashes can depend on the previous value. The update guide explains the required administrator review.
+- Windows upgrade and rollback fixtures cover the login configuration that previously caused a 503. Target-server upgrade acceptance remains separate from these fixture tests.
+
 ## Portrait poster playback
 
 - The portrait board checks uploaded JPEG, PNG and WebP dimensions before decoding, draws them at up to 1920 pixels on the long edge, and releases the temporary image when finished.

@@ -39,6 +39,14 @@ While the existing board is running, the updater checks the old installation,
 prepares the new version in a separate protected folder and builds it. If that
 fails, the current board keeps running. Only a successful build begins cutover.
 
+Before preparing the update, it also checks that the existing .env contains
+exactly one usable SESSION_SECRET. If it is missing, too short, a placeholder,
+duplicated, or uses expansion or escape syntax that cannot be checked safely,
+the updater stops without shutting down the board or changing the file.
+Keep the original configuration and private backups. Ask the administrator to
+review the previous secret and legacy-account compatibility before changing it;
+do not copy a secret from another installation or post credentials online.
+
 The backup includes .env, .board-data, uploads, source, package-lock.json and
 the previous production build. Dependencies are reinstallable and excluded.
 It is stored in the installed board's backups folder; its path is printed.

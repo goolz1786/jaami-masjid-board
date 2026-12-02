@@ -5,7 +5,7 @@ try {
   $source = Join-Path $fixture 'source'
   $destination = Join-Path $fixture 'result'
   New-Item -ItemType Directory -Path (Join-Path $source 'scripts\windows'), (Join-Path $source 'sites'), (Join-Path $source 'output'), (Join-Path $source 'app\api\media') -Force | Out-Null
-  Copy-Item -LiteralPath (Join-Path $root 'scripts\windows\Package-Board.ps1'), (Join-Path $root 'scripts\windows\Board-Archive.ps1') -Destination (Join-Path $source 'scripts\windows')
+  Copy-Item -LiteralPath (Join-Path $root 'scripts\windows\Package-Board.ps1'), (Join-Path $root 'scripts\windows\Board-Archive.ps1'), (Join-Path $root 'scripts\windows\Test-BoardSessionSecret.ps1') -Destination (Join-Path $source 'scripts\windows')
   [IO.File]::WriteAllText((Join-Path $source '.env.example'), 'example')
   [IO.File]::WriteAllText((Join-Path $source '.env'), 'private')
   [IO.File]::WriteAllText((Join-Path $source 'sites\private.txt'), 'unrelated')
@@ -21,6 +21,7 @@ try {
     }
     if ($names -notcontains 'board-test/app/api/media/route.ts') { throw 'Package omitted application media route.' }
     if ($names -notcontains 'board-test/.env.example') { throw 'Package omitted example configuration.' }
+    if ($names -notcontains 'board-test/scripts/windows/Test-BoardSessionSecret.ps1') { throw 'Package omitted the login configuration check.' }
   } finally { $zip.Dispose() }
   Write-Host 'PASS: package excludes local data and unrelated folders while keeping app files.'
 } finally {

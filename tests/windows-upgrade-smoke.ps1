@@ -41,7 +41,22 @@ try {
     'missing-database' = $databaseEntry
     'empty-database' = $databaseEntry
   }
-  foreach ($scenario in (@($rollbackCases.Keys) + @('success', 'build-failure', 'installer-failure', 'precopy-backup-failure', 'managed-stop-order', 'unsafe-orphan'))) {
+  $invalidSecrets = [ordered]@{
+    'missing-session-secret' = 'ADMIN_PASSWORD=existing-test-password'
+    'short-session-secret' = "ADMIN_PASSWORD=existing-test-password`nSESSION_SECRET=short"
+    'placeholder-session-secret' = "ADMIN_PASSWORD=existing-test-password`nSESSION_SECRET=replace-with-a-long-random-value"
+    'duplicate-session-secret' = "ADMIN_PASSWORD=existing-test-password`nSESSION_SECRET=one-secret-long-enough-to-pass-validation`nSESSION_SECRET=another-secret-long-enough-to-pass-validation"
+    'mixed-case-duplicate-secret' = "SESSION_SECRET=one-secret-long-enough-to-pass-validation`nsession_secret=another-secret-long-enough-to-pass-validation"
+    'colon-duplicate-secret' = "SESSION_SECRET=one-secret-long-enough-to-pass-validation`nSESSION_SECRET: short"
+    'multiline-duplicate-secret' = "SESSION_SECRET=one-secret-long-enough-to-pass-validation`nSESSION_SECRET`n=short"
+    'secret-inside-multiline-value' = "ADMIN_PASSWORD=`"line one`nSESSION_SECRET=not-a-real-secret-long-enough-to-pass`nline three`""
+    'lowercase-session-secret' = 'session_secret=existing-random-session-secret-0123456789'
+    'expanded-session-secret' = 'SESSION_SECRET=$SOME_EXTERNAL_VALUE'
+    'malformed-quoted-secret' = 'SESSION_SECRET="an-unclosed-session-secret-longer-than-32-characters'
+    'escaped-session-secret' = 'SESSION_SECRET=a-long-existing-secret-with-a-backslash\inside-it'
+    'utf16-session-secret' = 'SESSION_SECRET=existing-random-session-secret-0123456789'
+  }
+  foreach ($scenario in (@($rollbackCases.Keys) + @($invalidSecrets.Keys) + @('config-changed-during-build', 'success', 'quoted-secret', 'build-failure', 'installer-failure', 'precopy-backup-failure', 'managed-stop-order', 'unsafe-orphan'))) {
     $global:jaamiUpgradeScenario = $scenario
     $global:jaamiUpgradeStarts = [Collections.Generic.List[string]]::new()
     $global:jaamiUpgradeStops = [Collections.Generic.List[string]]::new()
@@ -55,7 +70,14 @@ try {
       New-Item -ItemType Directory -Path (Join-Path $folder 'scripts\windows'), (Join-Path $folder '.board-data'), (Join-Path $folder 'uploads') -Force | Out-Null
       [IO.File]::WriteAllText((Join-Path $folder 'package.json'), '{"name":"test-board"}')
     }
-    [IO.File]::WriteAllText((Join-Path $install '.env'), 'ADMIN_PASSWORD=existing-test-password')
+    $config = "ADMIN_PASSWORD=existing-test-password`nSESSION_SECRET=existing-random-session-secret-0123456789"
+    if ($invalidSecrets.Contains($scenario)) { $config = $invalidSecrets[$scenario] }
+    if ($scenario -eq 'quoted-secret') { $config = "ADMIN_PASSWORD=existing-test-password`nSESSION_SECRET='existing-random-session-secret-0123456789'" }
+    if ($scenario -eq 'utf16-session-secret') {
+      [IO.File]::WriteAllText((Join-Path $install '.env'), $config, [Text.Encoding]::Unicode)
+    } else {
+      [IO.File]::WriteAllText((Join-Path $install '.env'), $config)
+    }
     foreach ($dir in @('dist/server', 'dist/client/assets', '.board-data/v3/d1/miniflare-D1DatabaseObject', '.board-data/v3/r2')) {
       New-Item -ItemType Directory -Path (Join-Path $install $dir) -Force | Out-Null
     }
@@ -84,6 +106,11 @@ $ErrorActionPreference = 'Stop'
 $project = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 if ($PrepareOnly) {
   if (Test-Path (Join-Path $project 'fail-build')) { exit 12 }
+  $mutation = Join-Path $project 'mutate-config'
+  if (Test-Path -LiteralPath $mutation) {
+    $configPath = [IO.File]::ReadAllText($mutation)
+    [IO.File]::WriteAllText($configPath, 'SESSION_SECRET=short')
+  }
   New-Item -ItemType Directory (Join-Path $project 'dist'), (Join-Path $project 'node_modules') | Out-Null
   Set-Content -LiteralPath (Join-Path $project 'dist\prepared') -Value 'Prepared in the staging directory'
   exit 0
@@ -97,6 +124,7 @@ exit 0
 '@
     [IO.File]::WriteAllText((Join-Path $source 'scripts\windows\Install-Board.ps1'), $installer)
     if ($scenario -eq 'build-failure') { New-Item -ItemType File (Join-Path $source 'fail-build') | Out-Null }
+    if ($scenario -eq 'config-changed-during-build') { [IO.File]::WriteAllText((Join-Path $source 'mutate-config'), (Join-Path $install '.env')) }
     if ($scenario -eq 'installer-failure') { New-Item -ItemType File (Join-Path $source 'fail-activation') | Out-Null }
     # ACL policy is tested separately; this fixture exercises preservation in TEMP.
     [IO.File]::WriteAllText((Join-Path $source 'scripts\windows\Protect-BoardInstallation.ps1'), 'function Assert-BoardInstallPath { param($Path) }; function New-BoardDirectoryAcl { Get-Acl -LiteralPath $install }; function Get-BoardInstallationItems { param($Path) }')
@@ -110,6 +138,7 @@ Stop-ScheduledTask -TaskName 'Jaami Masjid Display Service'
     [IO.File]::WriteAllText((Join-Path $source 'scripts\windows\Stop-Board.ps1'), $stopFixture)
     [IO.File]::WriteAllText((Join-Path $source 'scripts\windows\Board-Processes.ps1'), 'function Assert-BoardStopped { param($Root) }; function Get-BoardListeners {}')
     Copy-Item -LiteralPath (Join-Path $root 'scripts\windows\Backup-Board.ps1'), (Join-Path $root 'scripts\windows\Board-Archive.ps1') -Destination (Join-Path $source 'scripts\windows')
+    Copy-Item -LiteralPath (Join-Path $root 'scripts\windows\Test-BoardSessionSecret.ps1') -Destination (Join-Path $source 'scripts\windows')
     if ($scenario -eq 'precopy-backup-failure') { [IO.File]::WriteAllText((Join-Path $source 'scripts\windows\Backup-Board.ps1'), 'throw "Synthetic backup failure"') }
 
     # Change only the elevation check in the test copy. Execute all original
@@ -128,16 +157,19 @@ Stop-ScheduledTask -TaskName 'Jaami Masjid Display Service'
     }
     $failed = $false
     try { & $scriptPath -InstallPath $install -SourcePath $source } catch {
-      if ($scenario -in @('success', 'managed-stop-order')) { throw }
+      if ($scenario -in @('success', 'quoted-secret', 'managed-stop-order')) { throw }
       $failed = $true
     }
-    Assert-Equal $failed ($scenario -notin @('success', 'managed-stop-order')) "$scenario returned the wrong success/failure result."
-    if ($rollbackCases.Contains($scenario) -or $scenario -eq 'build-failure') {
+    Assert-Equal $failed ($scenario -notin @('success', 'quoted-secret', 'managed-stop-order')) "$scenario returned the wrong success/failure result."
+    if ($rollbackCases.Contains($scenario) -or $invalidSecrets.Contains($scenario) -or $scenario -in @('build-failure', 'config-changed-during-build')) {
       Assert-Equal $global:jaamiUpgradeStops.Count 0 "$scenario stopped a scheduled task."
       Assert-Equal $global:jaamiTreeStopped $false "$scenario stopped the runner."
       Assert-Equal $global:jaamiUpgradeStarts.Count 0 "$scenario restarted a scheduled task."
       Assert-Equal (Test-Path -LiteralPath (Join-Path $install 'backups')) $false "$scenario attempted a backup."
       Assert-Equal ([IO.File]::ReadAllText((Join-Path $install 'app-marker.txt'))) 'previous app' "$scenario changed the installed app."
+      if ($invalidSecrets.Contains($scenario)) {
+        Assert-Equal ([IO.File]::ReadAllText((Join-Path $install '.env'))) $config "$scenario changed the original configuration."
+      }
       Write-Host "PASS: $scenario is rejected before shutdown or backup."
       continue
     }
@@ -156,7 +188,7 @@ Stop-ScheduledTask -TaskName 'Jaami Masjid Display Service'
       }
       continue
     }
-    Assert-Equal ([IO.File]::ReadAllText((Join-Path $install '.env'))) 'ADMIN_PASSWORD=existing-test-password' "$scenario replaced credentials."
+    Assert-Equal ([IO.File]::ReadAllText((Join-Path $install '.env'))) $config "$scenario replaced credentials."
     if ($scenario -eq 'installer-failure') {
       Assert-Equal ([IO.File]::ReadAllText((Join-Path $install 'app-marker.txt'))) 'previous app' 'Rollback did not restore the previous app.'
       Assert-Equal (Test-Path -LiteralPath (Join-Path $install '.board-data\migration-marker')) $false 'Rollback included failed candidate data.'

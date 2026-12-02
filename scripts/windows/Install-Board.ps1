@@ -131,6 +131,13 @@ if ($UsePreparedBuild) {
   }
   if (-not (Test-WorkerdRuntime)) { throw 'The prepared Windows runtime did not start.' }
 }
+$existingConfig = Join-Path $projectRoot '.env'
+if (Test-Path -LiteralPath $existingConfig -PathType Leaf) {
+  . (Join-Path $PSScriptRoot 'Test-BoardSessionSecret.ps1')
+  Assert-BoardSessionSecret -ConfigPath $existingConfig
+} elseif (Test-Path -LiteralPath (Join-Path $projectRoot '.board-data') -PathType Container) {
+  throw 'Existing board data was found but .env is missing. The board was not stopped. Restore the original configuration before installing.'
+}
 & (Join-Path $PSScriptRoot 'Stop-Board.ps1')
 Protect-BoardInstallation -Path $projectRoot
 Write-Host "Installing Jaami Masjid Display Board from $projectRoot" -ForegroundColor Cyan
