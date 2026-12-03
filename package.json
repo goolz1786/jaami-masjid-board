@@ -68,6 +68,8 @@
     },
     "@esbuild-kit/core-utils": {
       "esbuild": "0.25.12"
-    }
+    },
+    "ws": "8.23.1",
+    "terser": "5.51.4"
   }
 }

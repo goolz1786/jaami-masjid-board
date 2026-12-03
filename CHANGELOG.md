@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-03 — Dependency security update candidate
+
+- Pin transitive `ws` to 8.23.1 and Terser to 5.51.4 to address the WebSocket automatic-pong memory exhaustion and Terser input source-map content disclosure advisories. Retain the existing Wrangler and Cloudflare Vite plugin versions to limit unrelated changes.
+- Regression checks exercise the affected WebSocket behavior and Terser source-map output. See the [dependency review](docs/DEPENDENCY-REVIEW-2026-12-03.md) for the separately bundled Cloudflare container-SSH copy and remaining target-PC verification.
+
 ## 2026-12-02 — Individual notice deletion
 
 - Keep one deletion confirmation in flight per admin session, show progress and errors in the confirmation, and require a separate confirmation for each subsequent notice.
