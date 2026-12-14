@@ -1017,6 +1017,21 @@ export function SettingsPanel({
   return (
     <section className="max-w-5xl">
       <div className="grid gap-5 rounded-xl border bg-white p-6 md:grid-cols-2">
+        <ToggleField
+          label="Show Ramadan countdown"
+          checked={draft.ramadanCountdownEnabled}
+          onChange={(value) => setDraft({ ...draft, ramadanCountdownEnabled: value })}
+        />
+        <Field label="Ramadan start date">
+          <Input
+            type="date"
+            value={draft.ramadanStartDate || ''}
+            onChange={(e) => setDraft({ ...draft, ramadanStartDate: e.target.value })}
+          />
+          <p className="mt-1 text-sm text-muted-foreground">
+            Choose the first day of Ramadan and turn on the countdown. Update the date each year or when the local start date is confirmed. The community notice returns on that date.
+          </p>
+        </Field>
         <Field label="Masjid name">
           <Input
             value={draft.masjidName}

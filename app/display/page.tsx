@@ -51,6 +51,8 @@ import {
 } from '@/lib/board-dates';
 import { useIndependentCarousel } from '@/hooks/use-independent-carousel';
 import { useTakeoverCycle } from '@/hooks/use-takeover-cycle';
+import { daysUntilRamadan } from '@/lib/ramadan-countdown';
+import { displayIslamicDate } from '@/lib/jamiat-islamic-date';
 import './display.css';
 
 const specialTypes = ['JANAZAH', 'NIKAH', 'SICK_DUA'] as const;
@@ -269,12 +271,14 @@ function GregorianIslamicDate({
 function ProgrammeFeature({
   programme,
   timeZone,
+  hadith,
 }: {
   programme: Programme;
   timeZone: string;
+  hadith?: HadithEntry;
 }) {
   return (
-    <article className="featured-area programme-feature islamic-pattern zone-fade">
+    <article className={`featured-area programme-feature islamic-pattern zone-fade ${hadith ? 'programme-feature-split' : ''}`}>
       <div className="feature-image-wrap">
         <img
           src={programme.imageUrl || '/assets/quran-circle.webp'}
@@ -282,6 +286,7 @@ function ProgrammeFeature({
           className="feature-image"
         />
       </div>
+      <div className={hadith ? 'programme-content programme-content-split' : 'programme-content'}>
       <div className="feature-details">
         <div className="category-pill">{programme.category}</div>
         <h2>{programme.title}</h2>
@@ -321,6 +326,13 @@ function ProgrammeFeature({
             <cite>{programme.quoteSource && `(${programme.quoteSource})`}</cite>
           </blockquote>
         )}
+      </div>
+      {hadith && (
+        <aside className="programme-hadith" aria-label="Hadith">
+          <h2>HADITH</h2>
+          <HadithBar hadith={hadith} />
+        </aside>
+      )}
       </div>
     </article>
   );
@@ -504,13 +516,15 @@ function GenericContentFeature({
 function FeatureRenderer({
   feature,
   timeZone,
+  hadith,
 }: {
   feature: Feature;
   timeZone: string;
+  hadith?: HadithEntry;
 }) {
   if (feature.source === 'programme' && feature.programme)
     return (
-      <ProgrammeFeature programme={feature.programme} timeZone={timeZone} />
+      <ProgrammeFeature programme={feature.programme} timeZone={timeZone} hadith={hadith} />
     );
   const item = feature.item;
   if (!item) return null;
@@ -539,7 +553,7 @@ export default function DisplayPage() {
 
   const timeZone = state.settings.timezone || 'Africa/Johannesburg';
   const islamicDate =
-    state.islamicDate?.value || formatIslamicDate(currentTime, timeZone);
+    displayIslamicDate(state.islamicDate, currentTime) || formatIslamicDate(currentTime, timeZone);
   const activeContent = useMemo(
     () =>
       state.contentItems.filter(
@@ -733,6 +747,15 @@ export default function DisplayPage() {
     () => (state.hadith ?? []).filter((entry) => entry.active),
     [state.hadith],
   );
+  const activeHadith = useIndependentCarousel(
+    state.settings.tickerMode === 'HADITH' ? hadithEntries : [],
+    state.settings.hadithDuration,
+  );
+  const ramadanDays = state.settings.ramadanCountdownEnabled
+    ? daysUntilRamadan(state.settings.ramadanStartDate || '', currentTime, timeZone)
+    : null;
+  const showProgrammeHadith = feature?.source === 'programme' && !!feature.programme &&
+    state.settings.tickerMode === 'HADITH' && hadithEntries.length > 0;
   const takeoverIndex = useTakeoverCycle(
     takeovers.length,
     Math.max(5, state.settings.takeoverDuration || 10) * 1000,
@@ -801,7 +824,8 @@ export default function DisplayPage() {
         >
           <div className="feature-slot" key={feature?.id}>
             {feature && (
-              <FeatureRenderer feature={feature} timeZone={timeZone} />
+              <FeatureRenderer feature={feature} timeZone={timeZone}
+                hadith={showProgrammeHadith ? activeHadith : undefined} />
             )}
           </div>
           {upcomingPages.length > 0 && (
@@ -837,19 +861,23 @@ export default function DisplayPage() {
         </section>
         <section className="info-row">
           {important && <InfoPanel item={important} className="panel-1" />}
-          {community && <InfoPanel item={community} className="panel-2" />}
+          {ramadanDays !== null && !(previewPanel && previewItem?.zone === 'COMMUNITY') ? (
+            <article className="info-panel panel-2 ramadan-panel" aria-label="Ramadan countdown">
+              <div>
+                <h3>RAMADAN IS IN</h3>
+                <p><strong>{ramadanDays}</strong> {ramadanDays === 1 ? 'DAY' : 'DAYS'}</p>
+                <small>Subject to moon sighting</small>
+              </div>
+            </article>
+          ) : community && <InfoPanel item={community} className="panel-2" />}
           <DonationZone item={donate} fallback={state.donation} />
           <WhatsAppZone item={whatsapp} />
         </section>
         <footer className="board-footer">
           <strong>{state.settings.footerLeftText}</strong>
           <div className="ticker-window">
-            {state.settings.tickerMode === 'HADITH' && hadithEntries.length ? (
-              <HadithBar
-                key={hadithEntries.map((entry) => entry.id).join('-')}
-                entries={hadithEntries}
-                duration={state.settings.hadithDuration}
-              />
+            {state.settings.tickerMode === 'HADITH' && activeHadith && !showProgrammeHadith ? (
+              <HadithBar hadith={activeHadith} />
             ) : (
               <div
                 className={state.settings.tickerEnabled ? 'ticker-track' : ''}
@@ -893,25 +921,7 @@ function InfoPanel({
   );
 }
 
-function HadithBar({
-  entries,
-  duration,
-}: {
-  entries: HadithEntry[];
-  duration: number;
-}) {
-  const [index, setIndex] = useState(0);
-  const count = entries.length;
-  useEffect(() => {
-    if (count < 2) return;
-    const timer = window.setInterval(
-      () => setIndex((current) => (current + 1) % count),
-      Math.max(5, duration) * 1000,
-    );
-    return () => window.clearInterval(timer);
-  }, [count, duration]);
-  const hadith = entries[index % Math.max(1, count)];
-  if (!hadith) return null;
+function HadithBar({ hadith }: { hadith: HadithEntry }) {
   return (
     <article className="hadith-bar zone-fade" key={hadith.id}>
       <div className="hadith-arabic" dir="rtl" lang="ar">

@@ -13,6 +13,15 @@ export type ResolvedIslamicDate = JamiatIslamicDateCache & {
   source: 'JAMIAT' | 'MANUAL' | 'FALLBACK';
 };
 
+export function displayIslamicDate(date: ResolvedIslamicDate, now = new Date()): string {
+  if (date.source !== 'JAMIAT' || !date.value) return date.value;
+  const fetchedAt = Date.parse(date.fetchedAt);
+  if (!Number.isFinite(fetchedAt) || now.getTime() - fetchedAt >= 24 * 60 * 60 * 1000) {
+    return 'Islamic date unavailable';
+  }
+  return date.value;
+}
+
 function decodeHtml(value: string) {
   const named: Record<string, string> = {
     amp: '&',

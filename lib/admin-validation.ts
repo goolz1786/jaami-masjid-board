@@ -1,6 +1,7 @@
 import { defaultDonation, defaultSettings, FONT_OPTIONS } from './masjid-types';
 import { passwordIsAcceptable } from './security-config';
 import { RequestError } from './request-security';
+import { isValidRamadanDate } from './ramadan-countdown';
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -20,7 +21,7 @@ const fields = {
   donation: Object.keys(defaultDonation).join(' '),
 };
 const booleans = new Set(
-  'enabled archived takeover active showUpcoming featured tickerEnabled emergencyEnabled root'.split(
+  'enabled archived takeover active showUpcoming featured tickerEnabled emergencyEnabled ramadanCountdownEnabled root'.split(
     ' ',
   ),
 );
@@ -79,6 +80,8 @@ export function payloadShapeErrors(entity: string, value: unknown): string[] {
             duration >= 5 &&
             duration <= 300,
         );
+    } else if (key === 'ramadanStartDate') {
+      valid = typeof field === 'string' && (field === '' || isValidRamadanDate(field));
     } else if (key === 'recurringWeekdays') {
       valid =
         Array.isArray(field) &&

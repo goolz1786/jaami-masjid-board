@@ -243,6 +243,8 @@ export type Settings = {
   communityPosterInterval: number;
   islamicDateSource: 'JAMIAT' | 'MANUAL';
   islamicDateManual: string;
+  ramadanStartDate: string;
+  ramadanCountdownEnabled: boolean;
   timezone: string;
   headingFont: FontKey;
   bodyFont: FontKey;
@@ -317,6 +319,8 @@ export const defaultSettings: Settings = {
   communityPosterInterval: 18,
   islamicDateSource: 'JAMIAT',
   islamicDateManual: '',
+  ramadanStartDate: '',
+  ramadanCountdownEnabled: false,
   timezone: 'Africa/Johannesburg',
   headingFont: 'montserrat',
   bodyFont: 'inter',

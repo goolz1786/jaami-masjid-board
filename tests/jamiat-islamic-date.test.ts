@@ -5,6 +5,7 @@ import {
   parseJamiatIslamicDate,
   resolveIslamicDate,
   shouldRefreshJamiatDate,
+  displayIslamicDate,
 } from '../lib/jamiat-islamic-date';
 
 const cached = {
@@ -15,6 +16,12 @@ const cached = {
 };
 
 describe('Jamiat Islamic date', () => {
+  it('does not present an old failed Jamiat cache as the current date', () => {
+    const state = { ...cached, available: false, source: 'JAMIAT' as const };
+    expect(displayIslamicDate(state, new Date('2026-09-15T06:00:00Z'))).toBe('Islamic date unavailable');
+    expect(displayIslamicDate(state, new Date('2026-09-12T08:00:00Z'))).toBe(cached.value);
+    expect(displayIslamicDate({ ...state, source: 'MANUAL' }, new Date('2026-09-15T06:00:00Z'))).toBe(cached.value);
+  });
   it('extracts and normalizes the date from the Jamiat homepage markup', () => {
     const html = `
       <div class="value english gd-out">12 September 2026</div>

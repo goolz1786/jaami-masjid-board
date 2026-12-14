@@ -26,9 +26,9 @@ describe('system contracts', () => {
   });
   it('refreshes the Jamiat date and exposes a manual admin override', () => {
     expect(read('app/api/state/route.ts')).toContain('refreshJamiatDateIfDue');
-    expect(read('app/display/page.tsx')).toContain('state.islamicDate?.value');
+    expect(read('app/display/page.tsx')).toContain('displayIslamicDate(state.islamicDate');
     expect(read('app/display/community/page.tsx')).toContain(
-      'state.islamicDate?.value',
+      'displayIslamicDate(state.islamicDate',
     );
     const admin = read('app/admin/admin-panels.tsx');
     expect(admin).toContain('Automatic — Jamiat KZN');

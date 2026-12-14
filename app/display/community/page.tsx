@@ -1,5 +1,7 @@
 'use client';
 
+import { displayIslamicDate } from '@/lib/jamiat-islamic-date';
+
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useBoardState } from '@/hooks/use-board-state';
 import { contentVisibleOnBoard } from '@/lib/board-preview';
@@ -434,7 +436,7 @@ export default function CommunityDisplayPage() {
     : (takeoverIndex >= 0 ? takeovers[takeoverIndex] : undefined);
   const timeZone = state.settings.timezone || 'Africa/Johannesburg';
   const islamicDate =
-    state.islamicDate?.value || formatIslamicDate(currentTime, timeZone);
+    displayIslamicDate(state.islamicDate, currentTime) || formatIslamicDate(currentTime, timeZone);
   const posterPageIndex = posterPage
     ? Math.max(
         0,

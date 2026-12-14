@@ -261,6 +261,78 @@
   flex-direction: column;
   align-items: center;
 }
+.programme-content {
+  min-width: 0;
+  min-height: 0;
+}
+.programme-content-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.programme-feature-split {
+  grid-template-columns: 26% 74%;
+}
+.programme-content-split .feature-details {
+  min-height: 0;
+  padding: 1.5cqw 1cqw;
+  overflow: hidden;
+}
+.programme-content-split .feature-details h2 {
+  max-width: 100%;
+  font-size: 3cqw;
+  overflow-wrap: anywhere;
+}
+.programme-content-split .category-pill,
+.programme-content-split .feature-subtitle {
+  width: 100%;
+}
+.programme-content-split .feature-meta {
+  margin-left: 0;
+}
+.programme-content-split .feature-quote {
+  position: static;
+  width: 100%;
+  margin-top: 1cqw;
+}
+.programme-hadith {
+  min-width: 0;
+  min-height: 0;
+  padding: 1.5cqw;
+  border-left: 0.1cqw solid var(--board-gold);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.programme-hadith h2 {
+  color: #927529;
+  font-size: 1.3cqw;
+  letter-spacing: 0.16cqw;
+}
+.programme-hadith .hadith-bar {
+  flex-direction: column;
+  gap: 1cqw;
+  text-align: center;
+}
+.programme-hadith .hadith-arabic {
+  max-width: 100%;
+  color: #3b3018;
+  font-size: 1.65cqw;
+  text-align: center;
+}
+.programme-hadith .hadith-english {
+  border: 0;
+  padding: 0;
+}
+.programme-hadith .hadith-english p {
+  color: #171717;
+  font-size: 1.15cqw;
+}
+.programme-hadith .hadith-ref {
+  color: #80651f;
+  font-size: 0.75cqw;
+}
 .category-pill {
   width: 72%;
   padding: 0.45cqw 1cqw;
@@ -462,6 +534,32 @@
 }
 .panel-2 {
   background: #f7f6f2;
+}
+.info-row .ramadan-panel {
+  align-items: center;
+  grid-template-columns: 1fr;
+  background: linear-gradient(90deg, #080604d9 0%, #0806047a 55%, transparent 100%),
+    url('/assets/ramadan-countdown.webp') center / cover no-repeat;
+}
+.ramadan-panel h3 {
+  margin-bottom: 0.1cqw;
+  border: 0;
+  letter-spacing: 0.12cqw;
+  color: #f2d587;
+}
+.ramadan-panel p {
+  color: #fff;
+  font-size: 1.05cqw;
+  font-weight: 700;
+}
+.ramadan-panel p strong {
+  color: #f6db89;
+  font-size: 2.5cqw;
+  line-height: 1;
+}
+.ramadan-panel small {
+  color: #f8edce;
+  font-size: 0.68cqw;
 }
 .donation-panel {
   position: relative;
