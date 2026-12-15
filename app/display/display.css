@@ -1255,11 +1255,17 @@
 .main-clock-corner {
   position: absolute;
   z-index: 1;
-  top: -0.05cqw;
-  right: -0.05cqw;
-  width: 6.8cqw;
-  height: 4.92cqw;
+  top: 0;
+  right: 0;
+  width: 60%;
+  height: 100%;
   opacity: 0.98;
+  mask-image: linear-gradient(
+    to right,
+    transparent 12%,
+    #0007 40%,
+    #000 68%
+  );
 }
 
 .featured-area {
