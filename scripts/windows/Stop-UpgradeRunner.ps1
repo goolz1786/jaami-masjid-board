@@ -56,8 +56,10 @@ function Stop-UpgradeRunner([string]$Root, [switch]$RequireRunner) {
     throw 'The board process tree changed during the upgrade check. Nothing was stopped.'
   }
   & taskkill.exe /PID $runner.ProcessId /T /F | Out-Null
-  if ($LASTEXITCODE -ne 0) { throw 'The verified board process tree could not be stopped.' }
   Wait-UpgradeProcessTree -Processes $tree
+  # taskkill can report an error when a child exits during termination.
+  # Verify every recorded process, any detached board workers and port 3000.
+  Assert-BoardStopped -Root $Root
 }
 
 if ($LibraryOnly) { return }
