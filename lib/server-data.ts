@@ -68,6 +68,7 @@ function parseIslamicDateCache(data?: string): JamiatIslamicDateCache {
       fetchedAt: String(parsed.fetchedAt ?? ''),
       lastAttemptAt: String(parsed.lastAttemptAt ?? ''),
       available: Boolean(parsed.available && parsed.value),
+      provider: parsed.provider === 'JUSA' ? 'JUSA' : 'JAMIAT',
     };
   } catch {
     return emptyIslamicDateCache;

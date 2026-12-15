@@ -1286,20 +1286,22 @@ export function SettingsPanel({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="JAMIAT">Automatic — Jamiat KZN</SelectItem>
+              <SelectItem value="JAMIAT">Automatic — Jamiat KZN, with Jamiatul Ulama SA backup</SelectItem>
               <SelectItem value="MANUAL">Manual override</SelectItem>
             </SelectContent>
           </Select>
           <p className="mt-2 text-xs text-muted-foreground">
             {islamicDate.source === 'JAMIAT' && islamicDate.value
               ? `Current Jamiat date: ${islamicDate.value}`
+              : islamicDate.source === 'JUSA'
+                ? `Backup Jamiatul Ulama SA date (estimated): ${islamicDate.value}`
               : islamicDate.source === 'MANUAL'
                 ? `Current manual date: ${islamicDate.value}`
                 : 'Waiting for the first Jamiat update. The calculated date is used meanwhile.'}
           </p>
           {islamicDate.fetchedAt && (
             <p className="mt-1 text-xs text-muted-foreground">
-              Last Jamiat update:{' '}
+              Last automatic update:{' '}
               {new Date(islamicDate.fetchedAt).toLocaleString('en-ZA')}
             </p>
           )}

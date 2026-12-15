@@ -257,7 +257,7 @@ export type Settings = {
 
 export type IslamicDateState = {
   value: string;
-  source: 'JAMIAT' | 'MANUAL' | 'FALLBACK';
+  source: 'JAMIAT' | 'JUSA' | 'MANUAL' | 'FALLBACK';
   fetchedAt: string;
   lastAttemptAt: string;
   available: boolean;

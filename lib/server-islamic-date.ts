@@ -1,6 +1,6 @@
 import type { DisplayState } from './masjid-types';
 import {
-  fetchJamiatIslamicDate,
+  fetchIslamicDateWithBackup,
   shouldRefreshJamiatDate,
   type JamiatIslamicDateCache,
 } from './jamiat-islamic-date';
@@ -11,20 +11,22 @@ let refreshInFlight: Promise<void> | undefined;
 async function refresh(state: DisplayState) {
   const attemptedAt = new Date().toISOString();
   try {
-    const value = await fetchJamiatIslamicDate();
+    const { value, provider } = await fetchIslamicDateWithBackup();
     await saveIslamicDateCache({
       value,
       fetchedAt: attemptedAt,
       lastAttemptAt: attemptedAt,
       available: true,
+      provider,
     });
   } catch {
     const previous: JamiatIslamicDateCache = {
       value:
-        state.islamicDate.source === 'JAMIAT' ? state.islamicDate.value : '',
+        ['JAMIAT', 'JUSA'].includes(state.islamicDate.source) ? state.islamicDate.value : '',
       fetchedAt: state.islamicDate.fetchedAt,
       lastAttemptAt: attemptedAt,
       available: false,
+      provider: state.islamicDate.source === 'JUSA' ? 'JUSA' : 'JAMIAT',
     };
     try {
       await saveIslamicDateCache(previous);
@@ -38,10 +40,11 @@ async function refresh(state: DisplayState) {
 export async function refreshJamiatDateIfDue(state: DisplayState) {
   if (state.settings.islamicDateSource !== 'JAMIAT') return false;
   const cache: JamiatIslamicDateCache = {
-    value: state.islamicDate.source === 'JAMIAT' ? state.islamicDate.value : '',
+    value: ['JAMIAT', 'JUSA'].includes(state.islamicDate.source) ? state.islamicDate.value : '',
     fetchedAt: state.islamicDate.fetchedAt,
     lastAttemptAt: state.islamicDate.lastAttemptAt,
     available: state.islamicDate.available,
+    provider: state.islamicDate.source === 'JUSA' ? 'JUSA' : 'JAMIAT',
   };
   if (!shouldRefreshJamiatDate(cache)) return false;
   refreshInFlight ??= refresh(state).finally(() => {
