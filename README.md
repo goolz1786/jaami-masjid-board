@@ -8,7 +8,9 @@ A digital noticeboard with landscape and portrait display profiles, a password-p
 
 The 15 December 2026 release widens the gold pattern around the landscape clock. It also includes the smaller programme picture, the side-by-side programme and Hadith layout, the reusable Ramadan countdown, and the Jamiatul Ulama SA backup for the Islamic date.
 
-![Landscape clock with a larger gold pattern and both dates](docs/images/landscape-clock.jpg)
+![The landscape board with Tafseer and Hadith side by side, the Ramadan countdown below, and the enlarged gold clock pattern](docs/images/main-board-december-2026.jpg)
+
+*Landscape board preview with sample dates, notices and QR codes.*
 
 The Windows upgrade and forced rollback rehearsals passed with sample settings, schedules and uploads. Installation on each server is verified separately. [Windows rehearsal results](https://github.com/goolz1786/jaami-masjid-board/actions/runs/49480749715)
 
@@ -22,11 +24,7 @@ For sending Mayyit / Janazah notices from another system, see the [webhook setup
 
 ## Screenshots
 
-These screenshots were captured from an isolated local demo on 14 October 2026. Programme wording, poster content, dates and QR destinations are samples. They do not show a production database or verified upcoming events.
-
 ### Main landscape board
-
-![Main landscape board with demo programme and notices](docs/images/main-board.jpg)
 
 The 16:9 Main Board shows a featured programme or notice, rotating information panels, donation and WhatsApp details, and a live clock. In Hadith rotation mode, the Hadith sits beside the featured programme and returns to the bottom strip on other feature slides. Open `/display/main` on the landscape display PC.
 
@@ -35,6 +33,8 @@ To use the seasonal countdown, set **Ramadan start date** in **Admin → Setting
 ### Community portrait board
 
 ![Community portrait board with a sample poster and empty notice panels](docs/images/community-board.jpg)
+
+*This portrait preview and the admin screenshot below show sample content from the October demo.*
 
 The 9:16 Community Board groups Janazah, Nikah, sick/dua, Ladies Taleem and community posters. Empty panels clearly say when there is no current notice. Open `/display/community` on the portrait display PC.
 
