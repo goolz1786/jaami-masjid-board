@@ -2,9 +2,19 @@
 
 A digital noticeboard with landscape and portrait display profiles, a password-protected admin portal, persistent media storage, and preserving-data Windows upgrades.
 
-> **Windows upgrade warning (9 November 2026):** Do not install either 8 November recovery preview or use this checkout to upgrade a live server. A verified backup was created, but the upgrade failed during the production build on the masjid PC and the previous version had to be restored. The build reported Windows status `0xC0000374`; the underlying cause is not established. A locally successful build and passing smoke tests do not establish that installation will succeed on that PC. Keep the existing board and backups in place until a corrected package has been validated on the target environment.
+## Latest Windows update
 
-Read the [28 November app review and Windows update plan](docs/UPDATE-PLAN-2026-11-28.md) for the package versions, outstanding repairs and release checks. The [changelog](CHANGELOG.md) records earlier changes.
+[Windows release, download and checksum](https://github.com/goolz1786/jaami-masjid-board/releases/latest) · [Upgrade steps for an existing server](#existing-server-safe-upgrade)
+
+The 15 December 2026 release widens the gold pattern around the landscape clock. It also includes the smaller programme picture, the side-by-side programme and Hadith layout, the reusable Ramadan countdown, and the Jamiatul Ulama SA backup for the Islamic date.
+
+![Landscape clock with a larger gold pattern and both dates](docs/images/landscape-clock.jpg)
+
+The Windows upgrade and forced rollback rehearsals passed with sample settings, schedules and uploads. Installation on each server is verified separately. [Windows rehearsal results](https://github.com/goolz1786/jaami-masjid-board/actions/runs/49480749715)
+
+> **Earlier previews:** Do not install either 8 November recovery preview. The later preview failed to build on the masjid PC, and the previous version was restored.
+
+The [changelog](CHANGELOG.md) records the release history. The [28 November review and update plan](docs/UPDATE-PLAN-2026-11-28.md) describes the earlier findings and rehearsal procedure.
 
 For Windows service recovery, task checks, maintenance and known limitations, see the [Windows recovery guide](docs/WINDOWS-RECOVERY.md).
 
@@ -18,7 +28,9 @@ These screenshots were captured from an isolated local demo on 14 October 2026. 
 
 ![Main landscape board with demo programme and notices](docs/images/main-board.jpg)
 
-The 16:9 Main Board shows a featured programme or notice, rotating information panels, donation and WhatsApp details, a live clock and the bottom ticker/hadith area. Open `/display/main` on the landscape display PC.
+The 16:9 Main Board shows a featured programme or notice, rotating information panels, donation and WhatsApp details, and a live clock. In Hadith rotation mode, the Hadith sits beside the featured programme and returns to the bottom strip on other feature slides. Open `/display/main` on the landscape display PC.
+
+To use the seasonal countdown, set **Ramadan start date** in **Admin → Settings** and enable **Show Ramadan countdown**. It is off by default. While enabled, the countdown fills the community notice panel until the selected date. The usual notices then return automatically.
 
 ### Community portrait board
 
@@ -67,12 +79,10 @@ GitHub stores the application source and documentation. Downloading or cloning t
 
 ## Existing server: safe upgrade
 
-Once a replacement Windows release has passed the rehearsal in the update plan:
-
-1. Download the specific update ZIP named in that release and check its published SHA-256.
+1. Download the Windows update ZIP from the [latest release](https://github.com/goolz1786/jaami-masjid-board/releases/latest) and check its published SHA-256.
 2. Extract outside the existing installation, for example to `C:\JaamiMasjidBoard-Update`.
 3. Open the extracted package folder containing `UPGRADE-WINDOWS.cmd` and run it as administrator.
-4. Wait for **Upgrade complete**, sign in again with the existing password, and check both displays.
+4. Wait for **Upgrade completed successfully**, sign in with the existing password, and check both displays, notices, schedules and uploads. Keep the printed backup and recovery paths private.
 
 The default installed location is `C:\JaamiMasjidBoard`. The upgrader builds in a separate protected folder while the current board runs. It then verifies a backup and a copy of the existing data before switching to the staged build. The complete previous folder and Windows task definitions are retained for automatic rollback on activation failure.
 
@@ -100,7 +110,7 @@ Stop the system with `docker compose down`. Database records and uploaded media 
 
 ## Windows 11 one-click installation
 
-For a new installation, extract into **`C:\JaamiMasjidBoard`** on the Windows system drive, then double-click **`INSTALL-WINDOWS.cmd`** and accept the administrator prompt. The automatic service refuses custom/user-profile locations and linked paths. The installer:
+For a new installation, download the Windows ZIP from the [latest release](https://github.com/goolz1786/jaami-masjid-board/releases/latest), extract the package into **`C:\JaamiMasjidBoard`** on the Windows system drive, then double-click **`INSTALL-WINDOWS.cmd`** and accept the administrator prompt. The automatic service refuses custom/user-profile locations and linked paths. The installer:
 
 - installs Node.js LTS when required and ensures the Microsoft Visual C++ x64 runtime used by Cloudflare's local server is present;
 - asks you to create the initial admin username and password;
@@ -119,12 +129,6 @@ Community portrait board: http://SERVER-IP:3000/display/community
 The admin page is `http://SERVER-IP:3000/admin/login`. HTTP login is retained by request and remains unencrypted. The installer prints server addresses and preserves existing credentials/data. Use administrator PowerShell for maintenance. See the [security review](docs/SECURITY-REVIEW.md) for deployment checks and HTTPS alternatives.
 
 To remove the Windows autostart service and firewall rule, double-click **`UNINSTALL-WINDOWS.cmd`**. It retains the application, database, uploads and backups.
-
-## Upgrading an existing Windows server
-
-Read [START-HERE-UPDATE.txt](START-HERE-UPDATE.txt) and the [security review](docs/SECURITY-REVIEW.md). The [older printable guide](docs/Windows-Update-Guide.pdf) covers the original preserving-data workflow; current text instructions take precedence for security changes.
-
-Use the [detailed upgrade and recovery procedure](UPDATE-EXISTING-WINDOWS-SERVER.txt) for prerequisites, cutover and recovery. The release still needs the target-server checks in the update plan.
 
 ## Packaging a release
 
@@ -163,7 +167,7 @@ The Windows service keeps the D1 database and uploaded media under `.board-data`
 
 ## Islamic date
 
-Both display profiles use the South African Islamic date published by Jamiatul Ulama KZN. The board refreshes the date every four hours and keeps the last successful value if the source is temporarily unavailable. Administrators can select **Manual override** under **Admin → Settings → Islamic date source** when a local moon-sighting correction is required.
+Both display profiles use Jamiatul Ulama KZN as the primary source. If that source is unavailable, the board checks Jamiatul Ulama South Africa's calendar and labels its date as estimated. Administrators can select **Manual override** under **Admin → Settings → Islamic date source** for a local moon-sighting correction.
 
 ## Local development
 

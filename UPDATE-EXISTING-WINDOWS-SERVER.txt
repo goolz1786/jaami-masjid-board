@@ -1,14 +1,14 @@
 JAAMI' MASJID DISPLAY BOARD - PRESERVING-DATA WINDOWS UPGRADE
 ======================================================================
 
-STOP: Do not install the 8 November recovery previews. On the masjid PC, an
-upgrade created a verified backup but failed during the production build; the
-previous version was restored. Keep the existing installation and backups in
-place until a corrected package has been validated on the target environment.
+Download the tested Windows update ZIP from:
+https://github.com/goolz1786/jaami-masjid-board/releases/latest
+Check the ZIP against its published SHA-256 before extracting it.
 
-Begin with START-HERE-UPDATE.txt and docs\UPDATE-PLAN-2026-11-28.md.
-Sections 1 to 4 below apply after a replacement release passes rehearsal.
-The October PDF predates the Windows upgrade failures.
+The 8 November recovery previews are marked DO NOT INSTALL. When the later
+preview failed to build on the masjid PC, the updater restored the old
+board. Use START-HERE-UPDATE.txt for the current instructions. The November
+update plan and the October PDF describe earlier versions of the procedure.
 
 Use this update on the SERVER PC that already runs the app. The default
 installation path is C:\JaamiMasjidBoard. A display-only PC needs no app upgrade.
@@ -29,7 +29,7 @@ Do not copy any .env or .board-data from another installation.
 2. RUN THE UPGRADE
 
 Right-click UPGRADE-WINDOWS.cmd and choose Run as administrator.
-Keep the window open until it prints Upgrade complete.
+Keep the window open until it prints "Upgrade completed successfully."
 
 Automatic service setup requires %SystemDrive%\JaamiMasjidBoard. Other paths
 are rejected even when -InstallPath is supplied; relocation needs a separately

@@ -1,11 +1,11 @@
 JAAMI MASJID DISPLAY BOARD - START HERE
-28 November 2026
+15 December 2026
 
 KEEP THE CURRENT SERVER RUNNING
 The two 8 November recovery previews are marked DO NOT INSTALL.
 The later preview failed during the build on the masjid PC and the old
-version was restored. The latest GitHub source still needs a Windows
-upgrade and rollback rehearsal before use on that PC.
+version was restored. Use the tested Windows ZIP from GitHub Releases:
+https://github.com/goolz1786/jaami-masjid-board/releases/latest
 
 1. NOW
    Check that admin and both TVs work. Keep C:\JaamiMasjidBoard and
@@ -13,16 +13,17 @@ upgrade and rollback rehearsal before use on that PC.
    review and the read-only version checks.
 
 2. BEFORE INSTALLING
-   Wait for the replacement ZIP that passed a rehearsal on matching
-   Windows, including restoration of the old board. Schedule downtime
-   and keep a verified backup on a separate drive.
+   Check the ZIP against its published SHA-256. The update and rollback
+   rehearsals passed using sample data. Allow a short interruption for
+   the switch and keep a verified backup on a separate drive.
 
-3. WHEN THAT ZIP IS READY
+3. RUN THE UPGRADE
    Copy it to the server PC. Right-click it, select Extract All and
    extract to a separate folder such as C:\JaamiMasjidBoard-Update.
    In the extracted folder, right-click UPGRADE-WINDOWS.cmd and choose
    Run as administrator. Keep the window open until it says
-   "Upgrade completed successfully." Save the printed backup path.
+   "Upgrade completed successfully." Save the printed backup and
+   recovery paths.
 
 4. CHECK IT
    Sign in with your existing details. Check existing settings,

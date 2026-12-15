@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-15 — Ramadan countdown and landscape display
+
+- Place the rotating Hadith beside featured programmes on the landscape board and narrow the programme picture. Enlarge the gold pattern around the clock.
+- Add a Ramadan countdown with artwork, an on/off switch and an editable start date. The community notice panel returns on the chosen date.
+- Use Jamiatul Ulama South Africa's calendar as a backup when Jamiatul Ulama KZN is unavailable. Identify backup dates as estimated and keep the manual override.
+- Verify that board processes have exited after a Windows shutdown race. The upgrade and forced rollback rehearsals preserved sample settings, scheduled notices and media.
+
+[Windows release](https://github.com/goolz1786/jaami-masjid-board/releases/tag/windows-2026-12-15-clock) · [Windows rehearsal results](https://github.com/goolz1786/jaami-masjid-board/actions/runs/49480749715)
+
 ## 2026-12-03 — Dependency security update candidate
 
 - Pin transitive `ws` to 8.23.1 and Terser to 5.51.4 to address the WebSocket automatic-pong memory exhaustion and Terser input source-map content disclosure advisories. Retain the existing Wrangler and Cloudflare Vite plugin versions to limit unrelated changes.
